@@ -4,6 +4,20 @@
 
 让强模型把经验写成可验证的技能，让执行端只加载这次任务需要的知识。Lite Skill 把 Markdown、LLM Wiki、检查清单和 OpenTelemetry 集中在一个 Go 程序里。
 
+## Token 节省实测
+
+无关章节从 1 个增加到 **100 个**，新版入口仍只需 **104 个 Token**，完整调用仍只需 **506 个 Token**。
+
+| Token 数 | 旧版 | 新版 | 节省 |
+| --- | ---: | ---: | ---: |
+| 入口 · 1 节 | 130 | 104 | 20% |
+| 入口 · 100 节 | 1,813 | 104 | **94.3%** |
+| 完整调用 · 1 节 | 698 | 506 | 27.5% |
+| 完整调用 · 100 节 | 2,382 | 506 | **78.8%** |
+| 无检索回复 | 26 | 26 | 无额外开销 |
+
+这次 `clean-cells` 合成任务对比了[旧版 `385c939`](https://github.com/stancsz/lite-skill/commit/385c93944b73d92f87749df37e4b17bdddab8764) 和[新版 `712ba32`](https://github.com/stancsz/lite-skill/commit/712ba323cddea46bdd04651e48e08f93599130ef)，使用同一条已验证经验和同一个分词器 `o200k_base`。完整调用统计入口、查询、经验召回和展开过程中的命令与回复，不含宿主提示词和模型推理。动态生成的经验 ID 会让旧版计数略有波动。[复现实测](docs/retrieval.md#measure-the-exchange)。
+
 ## 按需检索指令和经验
 
 知道操作 ID 时直接运行 `lite-skill run skills/lite-skill --evidence learn`。不知道 ID 时用 `lite-skill ask skills/lite-skill learn` 查找。需要更多内容时用 `lite-skill show skills/lite-skill learn` 展开单条结果。简单任务直接运行 `lite-skill run PATH`，跳过检索。
