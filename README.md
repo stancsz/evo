@@ -4,6 +4,20 @@
 
 Teach a skill once, check what it learned, and stage the useful parts for the next executor. Lite Skill is a Go CLI that combines Markdown discovery, scoped Wiki memory, executable checks and local OpenTelemetry. The runtime requires no model, Python interpreter, or background server.
 
+## Token savings
+
+With **100 unrelated sections**, Lite Skill loaded **104 tokens** at startup and used **506 tokens** for the full lookup, the same as with just one extra section.
+
+| Tokens | Before | After | Saved |
+| --- | ---: | ---: | ---: |
+| Entry · 1 extra section | 130 | 104 | 20% |
+| Entry · 100 extra sections | 1,813 | 104 | **94.3%** |
+| Full lookup · 1 extra section | 698 | 506 | 27.5% |
+| Full lookup · 100 extra sections | 2,382 | 506 | **78.8%** |
+| Reply without retrieval | 26 | 26 | 0% |
+
+One synthetic `clean-cells` run compared [`385c939`](https://github.com/stancsz/lite-skill/commit/385c93944b73d92f87749df37e4b17bdddab8764) with [`712ba32`](https://github.com/stancsz/lite-skill/commit/712ba323cddea46bdd04651e48e08f93599130ef) using the same verified lesson and `o200k_base`. Full lookup counts the entry, commands and replies through recall and expansion. Generated lesson IDs can shift the old totals slightly. These counts exclude host prompts and model reasoning. [Replay the benchmark](docs/retrieval.md#measure-the-exchange).
+
 ## Retrieve only what the task needs
 
 Already know the procedure? Use `lite-skill run skills/lite-skill --evidence learn`. Otherwise try `lite-skill ask skills/lite-skill learn`. It finds the named instructions even without a knowledge directory. Expand just one result with `lite-skill show skills/lite-skill learn`.
