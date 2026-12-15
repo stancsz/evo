@@ -1,0 +1,25 @@
+version: 1
+name: hello-lite
+files:
+    - README.md
+    - SKILL.md
+    - workflow.md
+preflight:
+    required_files:
+        - SKILL.md
+        - workflow.md
+    sha256:
+        SKILL.md: 5f38f5725b005fce2729e840a9030017dbdcfc2c59851f03ed26a5a6b3ea0d87
+        workflow.md: 96aca389d1994ed1f7b27bce7e1f89e6f5df186f4c32493ac17e06fac2805895
+completion:
+    required_files:
+        - README.md
+        - workflow.md
+    sha256:
+        README.md: 8fe55614c085f372e25d8843d4f31abaa21930b066a80c3a0f85a941a0ef3dd7
+        workflow.md: 96aca389d1994ed1f7b27bce7e1f89e6f5df186f4c32493ac17e06fac2805895
+evidence:
+    - id: workflow
+      path: workflow.md
+      start_line: 1
+      end_line: 8
