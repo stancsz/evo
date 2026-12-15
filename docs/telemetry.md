@@ -2,6 +2,10 @@
 
 Use a private `LITE_SKILL_HOME` per project or trust boundary. If unset, Lite Skill uses `os.UserConfigDir()/lite-skill`. Do not commit state. Local SQLite stores verification records and Markdown lessons. Commands are scoped by skill ID, version and trigger within that home. Reusing a home and tuple intentionally shares memory.
 
+## Retrieval signals
+
+The on-demand path records the operation, status, elapsed time, response bytes, estimated response tokens (UTF-8 bytes divided by four, rounded up), result count and experience count. In `telemetry report`, divide WithHits by Queries for the observed nonempty fraction per operation. Show counts expansions separately. These counters do not certify successful reuse. No query text, document content, paths or IDs are added. The local index under `LITE_SKILL_HOME/indexes` contains terms and paths. Protect it like the source. It can be rebuilt independently of the learning database.
+
 ## Local defaults
 
 - `memory status|enable|disable` controls learning runs. Disabled learning blocks new verification runs and materialization. It does not erase stored records. Explicit Wiki inspection is still available.

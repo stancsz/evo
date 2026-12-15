@@ -104,11 +104,33 @@ func (s *SQLiteStore) TelemetryEnabled(ctx context.Context) (bool, error) {
 }
 
 func (s *SQLiteStore) Lessons(ctx context.Context, scope Scope) ([]Lesson, error) {
+	return s.scopedLessons(ctx, scope, "")
+}
+
+// Recall never counts a lookup as verified reuse. Expansion repeats the
+// eligibility checks and selects the named evidence directly.
+func Recall(ctx context.Context, scope Scope, evidence string) ([]Lesson, error) {
+	if err := validScope(scope); err != nil {
+		return nil, err
+	}
+	s, err := openDefault()
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	on, err := s.LearningEnabled(ctx)
+	if err != nil || !on {
+		return nil, err
+	}
+	return s.scopedLessons(ctx, scope, evidence)
+}
+
+func (s *SQLiteStore) scopedLessons(ctx context.Context, scope Scope, evidence string) ([]Lesson, error) {
 	if err := validScope(scope); err != nil {
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id,evidence_id,markdown,created_at,use_count FROM lessons
-WHERE skill_id=? AND version=? AND trigger_code=? AND status='verified' AND created_at>=? ORDER BY created_at DESC LIMIT 100`, scope.SkillID, scope.Version, scope.Trigger, time.Now().UTC().Add(-s.retention).Format(time.RFC3339Nano))
+WHERE skill_id=? AND version=? AND trigger_code=? AND status='verified' AND julianday(created_at)>=julianday(?) AND (?='' OR evidence_id=?) ORDER BY created_at DESC, id LIMIT 100`, scope.SkillID, scope.Version, scope.Trigger, time.Now().UTC().Add(-s.retention).Format(time.RFC3339Nano), evidence, evidence)
 	if err != nil {
 		return nil, err
 	}

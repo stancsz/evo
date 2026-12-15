@@ -6,6 +6,8 @@ A skill author chooses the decisions, examples and acceptance checks. The runtim
 
 Run `lite-skill init clean-project`. Edit `SKILL.md` with a name, a precise trigger, the minimum invocation and the rules that must always apply. Keep long troubleshooting material in `knowledge/`. Link only relevant documents. To stage a smaller entry point, label a single `## Always-on rules` section and one or more independent `## Optional: Topic` sections. Do not place mandatory conditions there.
 
+Keep the list of optional topics outside the entry. The [on-demand retrieval guide](retrieval.md) shows how to expose a named instruction, include a verified lesson and measure the entire exchange.
+
 ## 2. Describe the evidence
 
 Use [hello-lite](../examples/hello-lite/lite-skill.yaml) for the v1 manifest. Declare each relative file under `files`. Each of `preflight` and `completion` needs nonempty `required_files` and their SHA-256 digests. Use named `evidence` entries for inclusive 1-based line ranges. After reviewing a change, `lite-skill lock PATH --reviewed` refreshes the listed hashes. Never re-lock to silence an unexplained failure. Hashes detect drift relative to a trusted manifest. They do not authenticate the publisher.
@@ -18,7 +20,7 @@ lite-skill run clean-project --query relevant
 lite-skill install clean-project --out installed-copy
 ```
 
-`run PATH` performs the two file checks around the optional evidence read. An explicit `--query` retrieves up to three local snippets under the skill's knowledge directory. External work still needs its own result checks. `install` copies declared Markdown and JSON plus the manifest into a new directory. Use a fresh destination and verify it before changing host discovery. The installer never replaces a previous version.
+`run PATH` performs the two file checks around the optional evidence read. An explicit `--query` returns up to three matches from named ranges and declared knowledge files. Add the full trusted scope to include a verified lesson. External work still needs its own result checks. `install` copies declared Markdown and JSON plus the manifest into a new directory. Use a fresh destination and verify it before changing host discovery. The installer never replaces a previous version.
 
 ## 3. Profile, compile and benchmark
 
@@ -31,7 +33,7 @@ lite-skill optimize examples/learning --out shorter
 lite-skill benchmark --baseline examples/learning --candidate shorter
 ```
 
-Audit follows the local Markdown link graph for an explicit analysis. Unindexed content stays unknown. Profile separates the entry point from deferred material. Compile stages the indexed Markdown closure, excluding unrelated assets. Optimize changes layout and therefore usually fails exact byte fidelity. Review changed paths, ensure mandatory content survives, and replay the task. A successful comparison invocation alone says nothing about parity. Use the manifest installer when packaging a runnable checklist.
+Audit follows the local Markdown link graph for an explicit analysis. Unindexed content stays unknown. Profile separates the entry point from deferred material. Compile stages the linked Markdown for plain skills. For a runnable package it stages the manifest and declared files, checks the gates and builds a local retrieval index. Optimize changes layout and therefore usually fails exact byte fidelity. Review changed paths, ensure mandatory content survives, and replay the task. A successful comparison invocation alone says nothing about parity. Use the manifest installer when packaging a runnable checklist.
 
 ## 4. Teach a verified transformation
 

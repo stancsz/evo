@@ -221,13 +221,21 @@ func costCommand(args []string) error {
 }
 
 func openDefault() (*SQLiteStore, error) {
+	home, err := StateHome()
+	if err != nil {
+		return nil, err
+	}
+	return Open(home)
+}
+
+func StateHome() (string, error) {
 	home := os.Getenv("LITE_SKILL_HOME")
 	if home == "" {
 		base, err := os.UserConfigDir()
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		home = filepath.Join(base, "lite-skill")
 	}
-	return Open(home)
+	return home, nil
 }

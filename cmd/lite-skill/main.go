@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -34,7 +35,8 @@ type compileResult struct {
 
 type countedOutput struct {
 	io.Writer
-	size int64
+	size      int64
+	retrieval *learning.RetrievalStats
 }
 
 func (o *countedOutput) Write(data []byte) (int, error) {
@@ -56,7 +58,7 @@ func main() {
 		if op == "run" && len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
 			op = "workflow"
 		}
-		learning.RecordCommand(op, code, started, size)
+		learning.RecordCommand(op, code, started, size, output.retrieval)
 	}
 	os.Exit(code)
 }
@@ -77,6 +79,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	switch args[0] {
+	case "ask", "show", "index":
+		if err := retrievalCommand(args, stdout); err != nil {
+			return fail(stderr, err.Error())
+		}
+		return 0
 	case "check", "route", "context", "checkpoint", "resume", "evidence", "mcp":
 		if err := hostCommand(args, stdout, stderr, os.Stdin); err != nil {
 			return fail(stderr, err.Error())
@@ -131,6 +138,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if len(args) != 4 || args[2] != "--out" || strings.TrimSpace(args[3]) == "" {
 			return fail(stderr, "usage: lite-skill compile PATH --out NEW")
 		}
+		// Compiling a runnable package must retain the manifest, gates and
+		// named ranges, including files with no Markdown link.
+		if _, err := os.Lstat(filepath.Join(args[1], "lite-skill.yaml")); !os.IsNotExist(err) {
+			if err := packageCommand(args, stdout); err != nil {
+				return fail(stderr, err.Error())
+			}
+			return 0
+		}
 		compiled, err := audit.Compile(args[1], args[3], nil)
 		if err != nil {
 			return fail(stderr, err.Error())
@@ -174,6 +189,11 @@ Skill lifecycle:
   list DIRECTORY            List direct child skill folders
   optimize PATH --out NEW   Extract only explicit ## Optional: sections
 
+On-demand retrieval:
+  index PATH                 Refresh local instruction and reference index
+  ask PATH "query"           Top entries, optionally --skill ID --version V --trigger CODE
+  show PATH ID [--offset N]  Expand a result with the same scope flags
+
 Index and verification:
   audit PATH [--full]
   profile PATH
@@ -184,7 +204,7 @@ Index and verification:
 Workflow:
   install PATH --out NEW_DIRECTORY
   lock PATH --reviewed
-  run PATH [--evidence ID | --query TERMS]
+  run PATH [--evidence ID | --query TERMS [--skill ID --version V --trigger CODE]]
   check PATH --action inspect|preflight|complete
   route --scope inspect|go|execute
   context refresh PATH --cache DIR

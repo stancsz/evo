@@ -16,6 +16,7 @@ import (
 
 	"github.com/stancsz/lite-skill/internal/audit"
 	"github.com/stancsz/lite-skill/internal/host"
+	"github.com/stancsz/lite-skill/internal/search"
 	"gopkg.in/yaml.v3"
 )
 
@@ -215,7 +216,13 @@ func listSkills(root string) ([]listedSkill, error) {
 		if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
-		data, err := os.ReadFile(file)
+		// Discovery needs only bounded front matter, even for legacy skills.
+		f, err := os.Open(file)
+		if err != nil {
+			return nil, err
+		}
+		data, err := io.ReadAll(io.LimitReader(f, 64<<10))
+		f.Close()
 		if err != nil {
 			return nil, err
 		}
@@ -242,6 +249,7 @@ func optimizeSkill(source, output string) (optimizeResult, error) {
 		return optimizeResult{}, err
 	}
 	var manifestData []byte
+	var legacy bool
 	manifestPath := filepath.Join(rootAbsolute, "lite-skill.yaml")
 	if info, err := os.Lstat(manifestPath); err == nil {
 		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
@@ -255,6 +263,7 @@ func optimizeSkill(source, output string) (optimizeResult, error) {
 		if err := yaml.Unmarshal(manifestData, &manifest); err != nil {
 			return optimizeResult{}, fmt.Errorf("invalid lite-skill.yaml: %w", err)
 		}
+		legacy = manifest["preflight"] == nil && manifest["completion"] == nil && manifest["files"] == nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return optimizeResult{}, err
 	}
@@ -315,8 +324,6 @@ func optimizeSkill(source, output string) (optimizeResult, error) {
 		return optimizeResult{}, err
 	}
 
-	var references strings.Builder
-	references.WriteString("\n\n## Optional references\n\nLoad these sections only when relevant:\n")
 	index := string(snapshot.Contents["knowledge/index.md"])
 	if index != "" && !strings.HasSuffix(index, "\n") {
 		index += "\n"
@@ -339,16 +346,17 @@ func optimizeSkill(source, output string) (optimizeResult, error) {
 		}
 		used[name] = true
 		label := strings.ReplaceAll(section.title, "]", "\\]")
-		relative := filepath.ToSlash(filepath.Join("knowledge", "optional", slug+".md"))
-		references.WriteString("\n- [" + label + "](knowledge/optional/" + slug + ".md)")
 		index += "- [" + label + "](" + filepath.ToSlash(filepath.Join("optional", slug+".md")) + ")\n"
-		_ = relative
 	}
 	newBody := kept.String()
 	if !strings.HasSuffix(newBody, "\n") {
 		newBody += "\n"
 	}
-	newBody += references.String() + "\n\n[Knowledge index](knowledge/index.md)\n"
+	if legacy {
+		newBody += "\n## Optional references\n\nSee the [knowledge index](knowledge/index.md).\n"
+	} else {
+		newBody += "\n## Optional references\n\nUse `lite-skill ask PATH QUERY` or the [knowledge index](knowledge/index.md).\n"
+	}
 	newSkill := frontmatter + newBody
 	if len(newSkill) >= len(original) {
 		return optimizeResult{}, errors.New("explicit extraction does not shorten the entrypoint; no output was written")
@@ -372,6 +380,32 @@ func optimizeSkill(source, output string) (optimizeResult, error) {
 		return optimizeResult{}, err
 	}
 	defer os.RemoveAll(stage)
+	// Preserve declared evidence even when it is unreachable by Markdown links.
+	abs, m, loadErr := host.LoadManifest(source)
+	if manifestData != nil && !legacy && loadErr != nil {
+		return optimizeResult{}, loadErr
+	}
+	if loadErr == nil {
+		for _, r := range m.Evidence {
+			if r.Path == "SKILL.md" || r.Path == "knowledge/index.md" {
+				return optimizeResult{}, errors.New("cannot safely relocate evidence in a rewritten document")
+			}
+		}
+		for _, phase := range []string{"preflight", "complete"} {
+			if _, err = host.Check(abs, phase); err != nil {
+				return optimizeResult{}, err
+			}
+		}
+		for _, name := range m.Files {
+			if _, ok := snapshot.Contents[name]; !ok {
+				data, e := m.ReadDeclared(abs, name)
+				if e != nil {
+					return optimizeResult{}, e
+				}
+				snapshot.Contents[name] = data
+			}
+		}
+	}
 	for name, data := range snapshot.Contents {
 		if name == "SKILL.md" || name == "knowledge/index.md" {
 			continue
@@ -412,24 +446,33 @@ func optimizeSkill(source, output string) (optimizeResult, error) {
 			return optimizeResult{}, err
 		}
 	}
-	if manifestData != nil {
-		if _, m, err := host.LoadManifest(source); err == nil {
-			for _, action := range []string{"preflight", "complete"} {
-				if _, err = host.Check(source, action); err != nil {
-					return optimizeResult{}, err
-				}
-			}
-			for _, sec := range optional {
-				slug := strings.Trim(optionalSlugPattern.ReplaceAllString(strings.ToLower(sec.title), "-"), "-")
-				if slug == "" {
-					digest := sha256.Sum256([]byte(sec.title))
-					slug = hex.EncodeToString(digest[:4])
-				}
-				m.Files = append(m.Files, "knowledge/optional/"+slug+".md")
-			}
-			if err = refreshHashes(stage, &m); err != nil {
+	if manifestData == nil || loadErr == nil {
+		if manifestData == nil {
+			name, _, _ := validateMetadata(metadata)
+			digest := fmt.Sprintf("%x", sha256.Sum256([]byte(newSkill)))
+			phase := host.PhaseRules{RequiredFiles: []string{"SKILL.md"}, SHA256: map[string]string{"SKILL.md": digest}}
+			m = host.Manifest{Version: 1, Name: name, Preflight: phase, Completion: phase}
+			if err = writeNewFile(filepath.Join(stage, host.ManifestName), nil); err != nil {
 				return optimizeResult{}, err
 			}
+		}
+		names := map[string]bool{"SKILL.md": true, "knowledge/index.md": true}
+		for name := range snapshot.Contents {
+			names[name] = true
+		}
+		for name := range used {
+			names[name] = true
+		}
+		m.Files = nil
+		for name := range names {
+			m.Files = append(m.Files, name)
+		}
+		sort.Strings(m.Files)
+		if err = refreshHashes(stage, &m); err != nil {
+			return optimizeResult{}, err
+		}
+		if err = search.StageIndex(stage, outputAbsolute); err != nil {
+			return optimizeResult{}, err
 		}
 	}
 	if _, err := audit.Scan(stage, nil); err != nil {

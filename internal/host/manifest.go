@@ -238,6 +238,16 @@ func Check(root, action string) (CheckResult, error) {
 	return result, nil
 }
 
+// ReadDeclared reads one local document with the same limits as evidence.
+func (m Manifest) ReadDeclared(root, name string) ([]byte, error) {
+	for _, f := range m.Files {
+		if f == name {
+			return readRegularNoSymlink(root, name, 1<<20)
+		}
+	}
+	return nil, errors.New("undeclared document")
+}
+
 func readRegularNoSymlink(root, relative string, maxBytes int64) ([]byte, error) {
 	if err := validatePath(relative); err != nil {
 		return nil, err

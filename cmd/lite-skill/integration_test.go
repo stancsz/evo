@@ -48,6 +48,18 @@ func TestAuthorJourney(t *testing.T) {
 	if result := runCLI(true, "run", "installed", "--query", "relevant"); !strings.Contains(result, "knowledge") && !strings.Contains(result, "index.md") {
 		t.Fatal(result)
 	}
+	result := runCLI(true, "ask", "installed", "relevant unique-query-canary")
+	if !strings.Contains(result, "index.md") {
+		t.Fatal(result)
+	}
+	report := runCLI(true, "telemetry", "report")
+	if !strings.Contains(report, "lite_skill.ask") || !strings.Contains(report, `"WithHits":1`) {
+		t.Fatal(report)
+	}
+	telemetry, err := os.ReadFile(filepath.Join(home, "telemetry.jsonl"))
+	if err != nil || bytes.Contains(telemetry, []byte("unique-query-canary")) || bytes.Contains(telemetry, []byte("Load linked")) {
+		t.Fatal("telemetry privacy", err)
+	}
 	runCLI(false, "install", "new", "--out", "installed")
 	if e := os.WriteFile(filepath.Join(dir, "installed", "SKILL.md"), []byte("changed"), 0600); e != nil {
 		t.Fatal(e)
