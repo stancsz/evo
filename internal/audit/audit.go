@@ -34,6 +34,7 @@ type RepeatedReference struct {
 }
 
 type Report struct {
+	Unindexed  string              `json:"unindexed"`
 	Files      []File              `json:"files"`
 	TotalBytes int64               `json:"total_bytes"`
 	References []Reference         `json:"references"`
@@ -116,7 +117,7 @@ func Scan(root string, observeRead func(string)) (Snapshot, error) {
 		files = append(files, File{Path: relative, Bytes: int64(len(data)), SHA256: fmt.Sprintf("%x", digest)})
 		totalBytes += int64(len(data))
 	}
-	return Snapshot{Report: Report{Files: files, TotalBytes: totalBytes, References: references, Repeated: repeatedReferences(references)}, Contents: contents, root: rootPath}, nil
+	return Snapshot{Report: Report{Unindexed: "unknown", Files: files, TotalBytes: totalBytes, References: references, Repeated: repeatedReferences(references)}, Contents: contents, root: rootPath}, nil
 }
 
 type CompileResult struct {
@@ -179,6 +180,9 @@ func Compile(root, output string, observeRead func(string)) (CompileResult, erro
 }
 
 type Comparison struct {
+	BaselineEntry  int `json:"baseline_entry_bytes"`
+	CandidateEntry int `json:"candidate_entry_bytes"`
+
 	BaselineFiles   int      `json:"baseline_files"`
 	CandidateFiles  int      `json:"candidate_files"`
 	BaselineBytes   int64    `json:"baseline_bytes"`
@@ -216,7 +220,7 @@ func Compare(baseline, candidate string, observeRead func(string)) (Comparison, 
 	sort.Strings(mismatches)
 	return Comparison{
 		BaselineFiles: len(base.Report.Files), CandidateFiles: len(current.Report.Files),
-		BaselineBytes: base.Report.TotalBytes, CandidateBytes: current.Report.TotalBytes,
+		BaselineEntry: len(base.Contents["SKILL.md"]), CandidateEntry: len(current.Contents["SKILL.md"]), BaselineBytes: base.Report.TotalBytes, CandidateBytes: current.Report.TotalBytes,
 		DeltaBytes:      current.Report.TotalBytes - base.Report.TotalBytes,
 		Fidelity:        len(mismatches) == 0,
 		FidelityBasis:   "exact bytes for each relative path in the indexed Markdown closure; not semantic equivalence",

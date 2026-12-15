@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -43,6 +44,8 @@ type RunRequest struct {
 	Candidate *Candidate
 }
 type RunResult struct {
+	RunID             string
+	TelemetryWarning  string `json:",omitempty"`
 	Outcome           string
 	LessonsUsed       int
 	Checks            int
@@ -53,6 +56,8 @@ type RunResult struct {
 }
 
 type Metric struct {
+	RunID, Operation              string
+	ResponseBytes                 int64
 	Outcome                       string
 	LessonsUsed, Checks, Promoted int
 	Elapsed                       time.Duration
@@ -172,11 +177,12 @@ func Run(ctx context.Context, store RunStore, request RunRequest, check CheckFun
 	}
 	result.Elapsed = time.Since(started)
 	committedAt := time.Now().UTC()
+	result.RunID = newID()
 	var commitErr error
 	if detailed, ok := store.(interface {
 		commitRunWithUsage(context.Context, Scope, RunResult, []string, *Lesson, int, time.Time, string, string, []Lesson) error
 	}); ok {
-		commitErr = detailed.commitRunWithUsage(ctx, request.Scope, result, quarantine, promoted, result.Checks, committedAt, request.CheckID, newID(), verifiedUses)
+		commitErr = detailed.commitRunWithUsage(ctx, request.Scope, result, quarantine, promoted, result.Checks, committedAt, request.CheckID, result.RunID, verifiedUses)
 	} else {
 		commitErr = store.CommitRun(ctx, request.Scope, result, quarantine, promoted, result.Checks, committedAt)
 	}
@@ -185,15 +191,15 @@ func Run(ctx context.Context, store RunStore, request RunRequest, check CheckFun
 	}
 	telemetryEnabled, err := store.TelemetryEnabled(ctx)
 	if err != nil {
-		return result, err
+		result.TelemetryWarning = "settings unavailable"
 	}
-	if telemetryEnabled {
-		metric := Metric{Outcome: result.Outcome, LessonsUsed: result.LessonsUsed, Checks: result.Checks, ScopeHash: scopeHash(request.Scope), CreatedAt: time.Now().UTC(), Elapsed: result.Elapsed}
+	if telemetryEnabled && os.Getenv("OTEL_SDK_DISABLED") != "true" {
+		metric := Metric{RunID: result.RunID, Operation: "learning.run", Outcome: result.Outcome, LessonsUsed: result.LessonsUsed, Checks: result.Checks, ScopeHash: scopeHash(request.Scope), CreatedAt: time.Now().UTC(), Elapsed: result.Elapsed}
 		if result.CandidatePromoted {
 			metric.Promoted = 1
 		}
 		if err := store.AppendTelemetry(ctx, metric); err != nil {
-			return result, fmt.Errorf("run committed but local telemetry export failed: %w", err)
+			result.TelemetryWarning = "local export failed"
 		}
 	}
 	if result.Outcome != "verified" {

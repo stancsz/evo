@@ -4,7 +4,7 @@
 
 ## Build and check
 
-Build from this module with Go 1.23 or newer:
+Build from this module with Go 1.25 or newer:
 
 ```sh
 go build -o lite-skill ./cmd/lite-skill

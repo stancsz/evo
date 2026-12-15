@@ -1,3 +1,8 @@
+---
+name: hello-lite
+description: Inspect a small documentation workflow and retrieve its verified evidence.
+---
+
 # Hello Lite skill
 
 This sample describes a tiny documentation workflow. It is data, not executable code.

@@ -117,13 +117,13 @@ func TestCDPEndpointAndExtractionFixtures(t *testing.T) {
 	}
 }
 
-func TestCDPRemainsDisabledBeforeProviderCall(t *testing.T) {
+func TestCDPRequiresIsolationBeforeProviderCall(t *testing.T) {
 	called := false
 	cdp := func(context.Context, string, string, string) ([]Hit, error) {
 		called = true
 		return nil, errors.New("should not run")
 	}
-	err := run([]string{"--web", "--public-query", "public weather forecast", "--cdp-endpoint", "ws://127.0.0.1:9222/devtools/browser/id", "--cdp-isolated"}, io.Discard, os.LookupEnv, cdp, nil)
+	err := run([]string{"--web", "--public-query", "public weather forecast", "--cdp-endpoint", "ws://127.0.0.1:9222/devtools/browser/id"}, io.Discard, os.LookupEnv, cdp, nil)
 	if err == nil || called {
 		t.Fatalf("unsafe CDP reached provider: err=%v called=%v", err, called)
 	}

@@ -1,51 +1,54 @@
 # Lite Skill - AI Agent Skill Runtime
 
-Lite Skill is a local Go CLI for creating, validating, searching, inspecting and safely staging agent skills. It indexes only explicitly supplied roots, treats Markdown as data, and never executes skill content.
+**Big skills. Tiny context.** [中文](README.zh-CN.md) · [Author guide](docs/author.md) · [Host integration](docs/host.md) · [Telemetry](docs/telemetry.md)
 
-## Quickstart
+Teach a skill once, check what it learned, and stage the useful parts for the next executor. Lite Skill is a Go CLI that combines Markdown discovery, scoped Wiki memory, executable checks and local OpenTelemetry. The runtime requires no model, Python interpreter, or background server.
 
-Requires Go 1.23+. From this checkout:
+## Start in a checkout
 
-```sh
-go run ./cmd/lite-skill help
-go run ./cmd/lite-skill init ./my-skill
-go run ./cmd/lite-skill validate ./my-skill
-go run ./cmd/lite-skill inspect ./my-skill
-go run ./cmd/lite-skill doctor ./my-skill
-go run ./cmd/lite-skill list .
-```
-
-`init` creates `SKILL.md`, `lite-skill.yaml` and `knowledge/index.md`. It refuses existing paths. For an exact-copy staging check:
+Use Go 1.25 or newer. Run `go install ./cmd/lite-skill` and put the Go bin directory on PATH. Alternatively build a single binary with `go build -o lite-skill ./cmd/lite-skill` and invoke it by path.
 
 ```sh
-go run ./cmd/lite-skill audit ./my-skill
-go run ./cmd/lite-skill compile ./my-skill --out ./my-skill-copy
-go run ./cmd/lite-skill benchmark --baseline ./my-skill --candidate ./my-skill-copy
+lite-skill run examples/hello-lite --evidence workflow
+lite-skill audit examples/learning
+lite-skill optimize examples/learning --out shorter
+lite-skill benchmark --baseline examples/learning --candidate shorter
+lite-skill telemetry report
 ```
 
-`benchmark` should report fidelity for an untouched copy. `profile` reports a byte-based token heuristic only; it is not a model tokenizer or a savings claim.
+The first command checks the declared files and returns one named passage. The next three inspect and stage a shorter entry. A changed layout is expected to fail exact byte fidelity. Review the differences and run the relevant behavior tests before adopting it.
 
-## Capabilities
+| Tool | Question | Command |
+|---|---|---|
+| Context Profiler | What gets loaded at entry? What is deferred or repeated? | `profile PATH`, `audit PATH` |
+| Skill Compiler | Can an explicitly optional section move out of the initial prompt? | `optimize PATH --out NEW` |
+| Skill Benchmark | Which bytes and paths changed? | `benchmark --baseline A --candidate B` |
+| Lite Memory | Which verified recovery applies to this skill, version and trigger? | `wiki list`, `memory recall` |
+| Materializer | Can a candidate handle fresh inputs without the original wiki? | `materialize`, `run --skill-dir NEW --cases FILE` |
+| Telemetry | How often did checks pass with and without recall? | `telemetry report` |
 
-- Skill lifecycle: `init`, `validate`, `inspect`, `doctor` and `list` operate on explicit local paths. `optimize PATH --out NEW` is opt-in and only extracts sections explicitly titled `## Optional: ...`; it preserves the YAML frontmatter and checks the `## Always-on rules` section before publishing a new candidate.
-- Indexing: `audit`, `profile`, `compile` and `benchmark` follow the reachable inline relative Markdown links in a skill's `SKILL.md` and optional `knowledge/index.md`.
-- Search: `search --root PATH --scope skill|project|wiki --query TERMS` searches only the given root. Public web search is separate and opt-in with `--web --public-query`; see [search behavior and limits](docs/search.md).
-- Learning: `run`, `memory`, `wiki`, `telemetry` and `cost` call the local SQLite-backed learning package. State defaults to the OS config directory; `LITE_SKILL_HOME` can select a private test directory. Telemetry export is local OTLP JSONL, not network reporting.
+## Try the learning loop
 
-## Safety and current limits
+In [clean-cells](examples/learning/SKILL.md), copied table cells may contain tabs, repeated spaces or line breaks. A strong author provides [one rule](examples/learning/lesson.md) and [tests](examples/learning/checks.json). After two verified reuses, the runtime stages an inactive candidate with source and lesson hashes, run IDs and regression cases. The new executor can apply the rule directly to stdin, including when the original memory store is unavailable.
 
-- Filesystem commands require explicit paths and do not scan sibling or default personal directories. Indexed links escaping the root, absolute file links, symlinks and unsafe output overlap are rejected.
-- Web search rejects private-looking queries before provider access. The Brave API uses a fixed HTTPS endpoint and does not follow redirects. The chromedp/CDP adapter is disabled pending an isolation proof; it does not fall back to another provider.
-- `optimize` refuses to cut content unless the source has one explicit always-on section and explicitly marked optional sections. It writes a new destination and never edits the source.
-- Built-in fixture verification can [stage a versioned skill from a verified lesson](docs/materialize.md). Use [the host adapter](docs/host.md) to check manifests and limit evidence.
-- No token savings, quality uplift or cost reduction is claimed. Learning `cost` reports observed local runtime and counts only.
+Follow the [copyable walkthrough](docs/author.md#4-teach-a-verified-transformation), or run `go test ./cmd/lite-skill -run TestAuthorJourney -count=1`. The automated walkthrough includes a rejected premature promotion, an unrelated trigger, a changed document and two [held-out cases](examples/learning/held-out.json).
+
+## Connect a host
+
+Install [the small agent entry](skills/lite-skill/SKILL.md) into a **new** host skill directory with `lite-skill install skills/lite-skill --out DESTINATION`. For a scoped read-only MCP server, use `lite-skill mcp --root examples/hello-lite`. Use [local search](docs/search.md) for skill, project and general wikis. Personal notes and public web requests have separate options.
+
+## What is measured
+
+The CLI reports bytes and approximate token counts for indexed documents. It cannot see every message injected by an external host. The benchmark compares artifacts. The integration tests exercise real behavior. Neither establishes model savings or stronger performance on an unseen workload. External dispatch and live host policy remain under the host's control.
+
+Local state defaults to the OS configuration directory under `lite-skill`. Set `LITE_SKILL_HOME` to a private directory per trust boundary. Reports and memory are local by default. See [storage, export and privacy](docs/telemetry.md).
 
 ## Development
 
 ```sh
-go test ./...
+go test -count=1 ./...
 go vet ./...
 go build ./cmd/lite-skill
 ```
 
-The sanitized workstation skill metadata baseline is in [docs/baseline.md](docs/baseline.md). Local search's opt-in boundaries and provider status are described in [docs/search.md](docs/search.md).
+For optional legacy compatibility tests only, run `python -B scripts/check_sbfs.py PATH_TO_BINARY PATH_TO_SECOND_BRAIN_CHECKOUT`. See the [migration record](docs/migration.md) for the distinction between the runtime and live product migration.

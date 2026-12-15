@@ -166,7 +166,7 @@ func resolveStateDir(root, cache string) (string, error) {
 	if !filepath.IsAbs(cache) {
 		return "", errors.New("--cache must be an explicit absolute path")
 	}
-	return filepath.Clean(cache), nil
+	return filepath.Join(filepath.Clean(cache), fmt.Sprintf("%x", sha256.Sum256([]byte(root)))), nil
 }
 
 func ensureDirNoSymlinks(target string) error {

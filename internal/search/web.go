@@ -15,11 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/chromedp/chromedp"
+	"github.com/gorilla/websocket"
 )
 
 const braveEndpoint = "https://api.search.brave.com/res/v1/web/search"
-const cdpDiscoveryVerified = false
 
 var (
 	publicPathPattern  = regexp.MustCompile(`(?i)(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+|(?:^|\s)/[^\s]+)`)
@@ -141,21 +140,84 @@ func searchCDP(parent context.Context, endpoint, engine, query string) ([]Hit, e
 	}
 	ctx, cancel := context.WithTimeout(parent, 12*time.Second)
 	defer cancel()
-	allocatorCtx, cancelAllocator := chromedp.NewRemoteAllocator(ctx, endpoint, chromedp.NoModifyURL)
-	defer cancelAllocator()
-	ownedCtx, cancelOwned := chromedp.NewContext(allocatorCtx, chromedp.WithNewBrowserContext())
-	defer cancelOwned()
-	var candidates []webCandidate
-	searchURL := engineSearchURL(engine, query)
-	err := chromedp.Run(ownedCtx,
-		chromedp.Navigate(searchURL),
-		chromedp.WaitReady("body"),
-		chromedp.Evaluate(extractionScript(engine), &candidates),
-	)
+	// Use a single dedicated connection and never enumerate targets or attach to a preexisting page.
+	dial := websocket.Dialer{HandshakeTimeout: 3 * time.Second}
+	conn, _, err := dial.DialContext(ctx, endpoint, nil)
 	if err != nil {
-		return nil, errors.New("CDP owned-target search failed")
+		return nil, err
 	}
-	return parseWebCandidates(candidates)
+	defer conn.Close()
+	conn.SetReadLimit(2 << 20)
+	end, _ := ctx.Deadline()
+	conn.SetReadDeadline(end)
+	conn.SetWriteDeadline(end)
+	type obj = map[string]any
+	seq := 0
+	call := func(session, method string, params obj, dst any) error {
+		seq++
+		msg := obj{"id": seq, "method": method, "params": params}
+		if session != "" {
+			msg["sessionId"] = session
+		}
+		if err := conn.WriteJSON(msg); err != nil {
+			return err
+		}
+		for {
+			var response struct {
+				ID     int
+				Result json.RawMessage
+				Error  json.RawMessage
+			}
+			if err := conn.ReadJSON(&response); err != nil {
+				return err
+			}
+			if response.ID != seq {
+				continue
+			}
+			if len(response.Error) > 0 {
+				return errors.New("CDP command rejected")
+			}
+			if dst != nil {
+				return json.Unmarshal(response.Result, dst)
+			}
+			return nil
+		}
+	}
+	var browser struct{ BrowserContextID string }
+	if call("", "Target.createBrowserContext", obj{"disposeOnDetach": true}, &browser) != nil || browser.BrowserContextID == "" {
+		return nil, errors.New("cannot create isolated context")
+	}
+	defer call("", "Target.disposeBrowserContext", obj{"browserContextId": browser.BrowserContextID}, nil)
+	var page struct{ TargetID string }
+	if call("", "Target.createTarget", obj{"url": "about:blank", "background": true, "browserContextId": browser.BrowserContextID}, &page) != nil || page.TargetID == "" {
+		return nil, errors.New("cannot create owned target")
+	}
+	var attached struct{ SessionID string }
+	if call("", "Target.attachToTarget", obj{"targetId": page.TargetID, "flatten": true}, &attached) != nil || attached.SessionID == "" {
+		return nil, errors.New("cannot attach owned page")
+	}
+	if err := call(attached.SessionID, "Page.navigate", obj{"url": engineSearchURL(engine, query)}, nil); err != nil {
+		return nil, err
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
+		var payload struct {
+			Result struct{ Value json.RawMessage }
+		}
+		err := call(attached.SessionID, "Runtime.evaluate", obj{"expression": extractionScript(engine), "returnByValue": true}, &payload)
+		if err != nil {
+			return nil, err
+		}
+		hits, err := parseCDPPayload(payload.Result.Value, engine)
+		if err == nil && len(hits) > 0 {
+			return hits, nil
+		}
+	}
+
 }
 
 func engineSearchURL(engine, query string) string {

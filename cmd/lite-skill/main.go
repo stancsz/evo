@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/stancsz/lite-skill/internal/audit"
 	"github.com/stancsz/lite-skill/internal/learning"
@@ -13,6 +14,9 @@ import (
 )
 
 type profileResult struct {
+	EntryBytes           int    `json:"entry_bytes"`
+	DuplicateReferences  int    `json:"duplicate_references"`
+	DeferredBytes        int64  `json:"deferred_bytes"`
 	Command              string `json:"command"`
 	IndexedFiles         int    `json:"indexed_files"`
 	IndexedBytes         int64  `json:"indexed_bytes"`
@@ -28,8 +32,33 @@ type compileResult struct {
 	Bytes   int64  `json:"bytes"`
 }
 
+type countedOutput struct {
+	io.Writer
+	size int64
+}
+
+func (o *countedOutput) Write(data []byte) (int, error) {
+	n, e := o.Writer.Write(data)
+	o.size += int64(n)
+	return n, e
+}
+
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	started := time.Now()
+	output := &countedOutput{Writer: os.Stdout}
+	code := run(os.Args[1:], output, os.Stderr)
+	if len(os.Args) > 1 {
+		size := output.size
+		if size == 0 {
+			size = -1
+		}
+		op := os.Args[1]
+		if op == "run" && len(os.Args) > 2 && !strings.HasPrefix(os.Args[2], "-") {
+			op = "workflow"
+		}
+		learning.RecordCommand(op, code, started, size)
+	}
+	os.Exit(code)
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
@@ -39,6 +68,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if args[0] == "help" || args[0] == "--help" || args[0] == "-h" {
 		fmt.Fprint(stdout, helpText)
+		return 0
+	}
+	if args[0] == "install" || args[0] == "lock" || (args[0] == "run" && len(args) > 1 && !strings.HasPrefix(args[1], "-")) {
+		if err := packageCommand(args, stdout); err != nil {
+			return fail(stderr, err.Error())
+		}
 		return 0
 	}
 	switch args[0] {
@@ -52,7 +87,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(stderr, err.Error())
 		}
 		return 0
-	case "run", "memory", "wiki", "telemetry", "cost", "materialize":
+	case "sbfs", "run", "memory", "wiki", "telemetry", "cost", "materialize":
 		if err := learning.RegisterBuiltins(); err != nil {
 			return fail(stderr, err.Error())
 		}
@@ -66,14 +101,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 	var result any
 	switch args[0] {
 	case "audit":
-		if len(args) != 2 {
-			return fail(stderr, "usage: lite-skill audit PATH")
+		if len(args) != 2 && (len(args) != 3 || args[2] != "--full") {
+			return fail(stderr, "usage: lite-skill audit PATH [--full]")
 		}
 		snapshot, err := audit.Scan(args[1], nil)
 		if err != nil {
 			return fail(stderr, err.Error())
 		}
-		result = snapshot.Report
+		if len(args) == 2 && (len(snapshot.Report.Files) > 8 || len(snapshot.Report.References) > 12) {
+			result = map[string]any{"indexed_files": len(snapshot.Report.Files), "indexed_bytes": snapshot.Report.TotalBytes, "references": len(snapshot.Report.References), "repeated_targets": len(snapshot.Report.Repeated), "unindexed": "unknown", "details": "audit PATH --full"}
+		} else {
+			result = snapshot.Report
+		}
 	case "profile":
 		if len(args) != 2 {
 			return fail(stderr, "usage: lite-skill profile PATH")
@@ -82,7 +121,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(stderr, err.Error())
 		}
-		result = profileResult{Command: "profile", IndexedFiles: len(snapshot.Report.Files), IndexedBytes: snapshot.Report.TotalBytes, ReferenceOccurrences: len(snapshot.Report.References), EstimatedTokens: (snapshot.Report.TotalBytes + 3) / 4, EstimateBasis: "UTF-8 bytes divided by 4, rounded up; heuristic, not a model-token count or savings estimate"}
+		entry := len(snapshot.Contents["SKILL.md"])
+		duplicates := 0
+		for _, r := range snapshot.Report.Repeated {
+			duplicates += len(r.Occurrences) - 1
+		}
+		result = profileResult{EntryBytes: entry, DeferredBytes: snapshot.Report.TotalBytes - int64(entry), DuplicateReferences: duplicates, Command: "profile", IndexedFiles: len(snapshot.Report.Files), IndexedBytes: snapshot.Report.TotalBytes, ReferenceOccurrences: len(snapshot.Report.References), EstimatedTokens: (snapshot.Report.TotalBytes + 3) / 4, EstimateBasis: "UTF-8 bytes divided by 4, rounded up; heuristic, not a model-token count or savings estimate"}
 	case "compile":
 		if len(args) != 4 || args[2] != "--out" || strings.TrimSpace(args[3]) == "" {
 			return fail(stderr, "usage: lite-skill compile PATH --out NEW")
@@ -131,13 +175,16 @@ Skill lifecycle:
   optimize PATH --out NEW   Extract only explicit ## Optional: sections
 
 Index and verification:
-  audit PATH
+  audit PATH [--full]
   profile PATH
   compile PATH --out NEW
   benchmark --baseline PATH --candidate PATH
   search --root PATH --scope skill|project|wiki --query TERMS
 
 Workflow:
+  install PATH --out NEW_DIRECTORY
+  lock PATH --reviewed
+  run PATH [--evidence ID | --query TERMS]
   check PATH --action inspect|preflight|complete
   route --scope inspect|go|execute
   context refresh PATH --cache DIR
@@ -146,16 +193,18 @@ Workflow:
   mcp --root PATH
 
 Learning:
-  materialize --skill ID --version V --trigger CODE --check fixture --lesson ID
+  sbfs recall|export --root PATH --skill ID --version V --trigger CODE
+  materialize --skill ID --version V --trigger CODE --check cases --cases FILE --lesson ID
               --source PATH --out NEW --next-version V2
-  run --skill-dir PATH
-  run --skill ID --version V --trigger CODE --check REGISTERED_ID [--candidate PATH]
-  memory enable|disable|status
+  run --skill-dir PATH [--cases FILE] [--stdin]
+  run --skill ID --version V --trigger CODE --check cases --cases FILE [--candidate NOTE]
+  memory enable|disable|status|collect|recall
   wiki list|show --skill ID --version V --trigger CODE [LESSON_ID]
-  telemetry enable|disable|status
+  telemetry enable|disable|status|report|purge --confirm
+  telemetry export --out NEW | --otlp http/protobuf|grpc
+  wiki export --skill ID --version V --trigger CODE --out NEW
   cost
-  materialize (not implemented by the current learning package)
 
 All filesystem commands require explicit local paths. Public web search is opt-in;
-browser-backed search is disabled. Optimize is opt-in and rejects ambiguous cuts.
+CDP requires an explicit dedicated loopback browser. Optimize is opt-in and rejects ambiguous cuts.
 `

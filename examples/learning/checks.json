@@ -1,0 +1,4 @@
+[
+  {"name":"tabs","input":"  id\t 007 ","expected_output":"id 007","contains":"id 007","expected_match":true},
+  {"name":"no-coercion","input":"id 007","expected_output":"id 007","contains":"id 7","expected_match":false}
+]

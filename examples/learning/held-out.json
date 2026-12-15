@@ -1,0 +1,4 @@
+[
+  {"name":"newlines","input":"客户\n\u00a0 019","expected_output":"客户 019","contains":"客户 019","expected_match":true},
+  {"name":"different-id","input":"  客户\t091 ","expected_output":"客户 091","contains":"客户 019","expected_match":false}
+]

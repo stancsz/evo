@@ -1,0 +1,30 @@
+# Lite Skill - AI Agent Skill Runtime
+
+[English](README.md) · [中文作者指南](docs/author.zh-CN.md) · [完整练习](docs/author.md) · [本地遥测](docs/telemetry.md)
+
+让强模型把经验写成可验证的技能，让执行端只加载这次任务需要的知识。Lite Skill 把 Markdown、LLM Wiki、检查清单和 OpenTelemetry 集中在一个 Go 程序里。
+
+## 快速开始
+
+使用 Go 1.25 或更新版本，在仓库根目录运行以下命令。请确认 Go 的 bin 目录在 PATH 中。
+
+```sh
+go install ./cmd/lite-skill
+lite-skill run examples/hello-lite --evidence workflow
+lite-skill profile examples/learning
+lite-skill optimize examples/learning --out shorter
+lite-skill benchmark --baseline examples/learning --candidate shorter
+lite-skill telemetry report
+```
+
+- **Context Profiler** 找出入口、按需文档和重复引用的开销。
+- **Skill Compiler** 将作者明确标记为可选的内容提取到新目录，保留原始文件。
+- **Skill Benchmark** 对照入口字节、文件集合及内容变化。布局变化后要重新验证行为。
+
+## 把经验变成下一版
+
+[表格清理示例](examples/learning/SKILL.md)演示如何处理混合空格和制表符。作者提交规则与验收用例，运行时验证并记录经验。两次不同运行成功复用后，可生成带出处的未激活版本。新版本可以脱离原记忆库，使用额外的中文样本验证，并直接处理标准输入。
+
+运行 `go test -count=1 ./cmd/lite-skill -run TestAuthorJourney` 可以复现完整过程。本地经验和遥测默认开启，网络导出需显式调用。程序不会自动覆盖原有技能或替换宿主策略。
+
+主模型实际节省的额度、弱模型成功率以及长期质量尚未通过真实模型对照实验验证。

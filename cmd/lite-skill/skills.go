@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/stancsz/lite-skill/internal/audit"
+	"github.com/stancsz/lite-skill/internal/host"
 	"gopkg.in/yaml.v3"
 )
 
@@ -409,6 +410,26 @@ func optimizeSkill(source, output string) (optimizeResult, error) {
 		}
 		if err := writeNewFile(file, []byte(section.content)); err != nil {
 			return optimizeResult{}, err
+		}
+	}
+	if manifestData != nil {
+		if _, m, err := host.LoadManifest(source); err == nil {
+			for _, action := range []string{"preflight", "complete"} {
+				if _, err = host.Check(source, action); err != nil {
+					return optimizeResult{}, err
+				}
+			}
+			for _, sec := range optional {
+				slug := strings.Trim(optionalSlugPattern.ReplaceAllString(strings.ToLower(sec.title), "-"), "-")
+				if slug == "" {
+					digest := sha256.Sum256([]byte(sec.title))
+					slug = hex.EncodeToString(digest[:4])
+				}
+				m.Files = append(m.Files, "knowledge/optional/"+slug+".md")
+			}
+			if err = refreshHashes(stage, &m); err != nil {
+				return optimizeResult{}, err
+			}
 		}
 	}
 	if _, err := audit.Scan(stage, nil); err != nil {

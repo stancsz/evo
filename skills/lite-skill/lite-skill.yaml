@@ -1,0 +1,28 @@
+version: 1
+name: lite-skill
+files:
+    - SKILL.md
+    - guide.md
+preflight:
+    required_files:
+        - SKILL.md
+    sha256:
+        SKILL.md: 7d0f3c0f413b3d6dfcb89dc6a80d098597cd11de3d563be809c5cc7a622623b3
+completion:
+    required_files:
+        - guide.md
+    sha256:
+        guide.md: fd300efe72b88b4bfaa3eb01258c2c2defebbc0e8a50b4a8a0825b57814ef491
+evidence:
+    - id: author
+      path: guide.md
+      start_line: 1
+      end_line: 2
+    - id: learn
+      path: guide.md
+      start_line: 4
+      end_line: 5
+    - id: observe
+      path: guide.md
+      start_line: 7
+      end_line: 8

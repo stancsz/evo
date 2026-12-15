@@ -95,9 +95,7 @@ func handleRPC(root string, request rpcRequest) (any, *rpcError) {
 		if err := json.Unmarshal(request.Params, &params); err != nil {
 			return nil, &rpcError{Code: -32602, Message: "invalid initialize params"}
 		}
-		if params.ProtocolVersion != "" && params.ProtocolVersion != "2024-11-05" {
-			return nil, &rpcError{Code: -32602, Message: "unsupported protocol version; use 2024-11-05"}
-		}
+		// Negotiate the supported subset even when the client proposes a later revision.
 		return map[string]any{
 			"protocolVersion": "2024-11-05",
 			"capabilities":    map[string]any{"tools": map[string]any{}},

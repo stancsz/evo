@@ -18,13 +18,27 @@ func Main(args []string) error {
 		return errors.New("expected run, memory, wiki, telemetry, cost, or materialize")
 	}
 	switch args[0] {
+	case "sbfs":
+		return sbfs(args[1:])
 	case "run":
 		return runCommand(args[1:])
 	case "memory":
+		if len(args) > 1 && args[1] == "recall" {
+			return wikiCommand(append([]string{"list"}, args[2:]...))
+		}
+		if len(args) > 1 && args[1] == "collect" {
+			return runCommand(args[2:])
+		}
 		return settingCommand(args[1:], "learning_enabled")
 	case "telemetry":
+		if len(args) > 1 && (args[1] == "report" || args[1] == "export" || args[1] == "purge") {
+			return telemetryCommand(args[1:])
+		}
 		return settingCommand(args[1:], "telemetry_enabled")
 	case "wiki":
+		if len(args) > 1 && args[1] == "export" {
+			return exportWiki(args[2:])
+		}
 		return wikiCommand(args[1:])
 	case "cost":
 		return costCommand(args[1:])
@@ -46,6 +60,7 @@ func runCommand(args []string) error {
 	version := fs.String("version", "", "skill version")
 	trigger := fs.String("trigger", "", "trigger code")
 	checkID := fs.String("check", "", "registered trusted check ID")
+	cases := fs.String("cases", "", "author-supplied regression cases")
 	candidatePath := fs.String("candidate", "", "caller-supplied OKF Recovery Markdown candidate")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -56,13 +71,27 @@ func runCommand(args []string) error {
 	if *skill == "" || *version == "" || *trigger == "" || *checkID == "" {
 		return errors.New("run requires --skill, --version, --trigger, and --check")
 	}
-	check, err := resolveCheck(*checkID)
+	var check CheckFunc
+	var err error
+	if *checkID == "cases" {
+		tests, key, e := readCases(*cases)
+		if e != nil {
+			return e
+		}
+		check = caseVerifier(tests)
+		*checkID = key
+	} else {
+		if *cases != "" {
+			return errors.New("--cases requires --check cases")
+		}
+		check, err = resolveCheck(*checkID)
+	}
 	if err != nil {
 		return err
 	}
 	request := RunRequest{Scope: Scope{SkillID: *skill, Version: *version, Trigger: *trigger}, CheckID: *checkID}
 	if *candidatePath != "" {
-		data, err := os.ReadFile(*candidatePath)
+		data, err := readRegularFile(*candidatePath, maxLessonBytes)
 		if err != nil {
 			return err
 		}
@@ -76,6 +105,9 @@ func runCommand(args []string) error {
 	result, runErr := Run(context.Background(), store, request, check)
 	encoded, _ := json.Marshal(result)
 	fmt.Println(string(encoded))
+	if runErr == nil && result.CandidateRejected {
+		return errors.New("candidate failed verification")
+	}
 	return runErr
 }
 
@@ -140,6 +172,9 @@ func wikiCommand(args []string) error {
 	}
 	switch args[0] {
 	case "list":
+		if len(lessons) > 5 {
+			lessons = lessons[:5]
+		}
 		for _, lesson := range lessons {
 			fmt.Printf("%s\t%s\t%s\n", lesson.ID, lesson.EvidenceID, lesson.CreatedAt.Format(time.RFC3339))
 		}

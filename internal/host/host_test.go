@@ -224,7 +224,19 @@ func TestExternalStateRequiresExplicitAbsoluteCache(t *testing.T) {
 	if _, err := RefreshContext(root, cache); err != nil {
 		t.Fatalf("explicit absolute cache should be accepted: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(cache, "latest.json")); err != nil {
+	other := newTestProject(t)
+	if _, err := RefreshContext(other, cache); err != nil {
+		t.Fatal(err)
+	}
+	dirs, e := os.ReadDir(cache)
+	if e != nil || len(dirs) != 2 {
+		t.Fatal("shared cache must isolate projects")
+	}
+	scoped, e := resolveStateDir(root, cache)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, err := os.Stat(filepath.Join(scoped, "latest.json")); err != nil {
 		t.Fatalf("expected cache state at explicit location: %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(root, ".lite-skill")); !os.IsNotExist(err) {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -113,7 +114,7 @@ func runSkillDir(skillDir string) (skillRunReport, error) {
 	if err := validScope(scope); err != nil {
 		return skillRunReport{}, err
 	}
-	if fields["status"] != "inactive" || fields["rule"] != crlfRuleID {
+	if fields["status"] != "inactive" || transforms[fields["rule"]].apply == nil {
 		return skillRunReport{}, errors.New("skill must be an inactive allowlisted candidate")
 	}
 	fixtureBytes, err := readRegularFile(filepath.Join(skillDir, "fixtures.json"), maxLessonBytes)
@@ -125,37 +126,18 @@ func runSkillDir(skillDir string) (skillRunReport, error) {
 	if decoderErr != nil || len(fixtures) != 2 {
 		return skillRunReport{}, errors.New("candidate must include exactly two regression fixtures")
 	}
-	report := skillRunReport{State: "empty", SkillState: "inactive", Rule: crlfRuleID, Passed: true, Fixtures: make([]string, 0, len(fixtures))}
-	seenNames := map[string]bool{}
-	matchedTrue, matchedFalse, sawCRLF := false, false, false
-	for _, fixture := range fixtures {
-		if fixture.Name == "" || seenNames[fixture.Name] || fixture.Contains == "" {
-			return skillRunReport{}, errors.New("fixture names and match text must be unique and nonempty")
-		}
-		seenNames[fixture.Name] = true
-		output := normalizeCRLF(fixture.Input)
-		matched := strings.Contains(output, fixture.Contains)
-		if output != fixture.ExpectedOutput || matched != fixture.ExpectedMatch {
-			return skillRunReport{}, fmt.Errorf("fixture %q failed", fixture.Name)
-		}
-		if strings.Contains(fixture.Input, "\r\n") && !strings.Contains(output, "\r\n") {
-			sawCRLF = true
-		}
-		if matched {
-			matchedTrue = true
-		} else {
-			matchedFalse = true
-		}
-		report.Fixtures = append(report.Fixtures, fixture.Name)
+	names, err := evaluate(fields["rule"], fixtures)
+	if err != nil {
+		return skillRunReport{}, err
 	}
-	if !sawCRLF || !matchedTrue || !matchedFalse {
-		return skillRunReport{}, errors.New("fixtures must prove CRLF normalization, a match, and a negative case")
-	}
+	report := skillRunReport{State: "empty", SkillState: "inactive", Rule: fields["rule"], Passed: true, Fixtures: names}
 	return report, nil
 }
 
 func runSkillDirCommand(args []string) error {
 	fs := flag.NewFlagSet("run --skill-dir", flag.ContinueOnError)
+	stdin := fs.Bool("stdin", false, "apply verified rule to stdin")
+	cases := fs.String("cases", "", "independent held-out regression cases")
 	skillDir := fs.String("skill-dir", "", "staged declarative skill directory")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -165,6 +147,27 @@ func runSkillDirCommand(args []string) error {
 	}
 	report, err := runSkillDir(*skillDir)
 	if err != nil {
+		return err
+	}
+	if *cases != "" {
+		tests, _, err := readCases(*cases)
+		if err != nil {
+			return err
+		}
+		report.Fixtures, err = evaluate(report.Rule, tests)
+		if err != nil {
+			return err
+		}
+	}
+	if *stdin {
+		data, err := io.ReadAll(io.LimitReader(os.Stdin, 1<<20+1))
+		if err != nil {
+			return err
+		}
+		if len(data) > 1<<20 {
+			return errors.New("input exceeds 1 MiB")
+		}
+		_, err = fmt.Print(transforms[report.Rule].apply(string(data)))
 		return err
 	}
 	encoded, _ := json.Marshal(report)
@@ -195,6 +198,7 @@ func materializeCommand(args []string) error {
 	version := fs.String("version", "", "active source version")
 	trigger := fs.String("trigger", "", "exact skill trigger")
 	checkID := fs.String("check", "", "trusted check ID")
+	cases := fs.String("cases", "", "verified author suite")
 	lessonEvidenceID := fs.String("lesson", "", "verified lesson evidence ID")
 	sourceDir := fs.String("source", "", "active source skill directory")
 	outDir := fs.String("out", "", "new inactive skill output directory")
@@ -212,7 +216,13 @@ func materializeCommand(args []string) error {
 	if err := validScope(Scope{SkillID: *skillID, Version: *nextVersion, Trigger: *trigger}); err != nil || *nextVersion == *version {
 		return errors.New("next version must be a valid new identifier")
 	}
-	if *checkID != fixtureCheckID {
+	if *checkID == "cases" {
+		_, key, err := readCases(*cases)
+		if err != nil {
+			return err
+		}
+		*checkID = key
+	} else if *checkID != fixtureCheckID || *cases != "" {
 		return errors.New("materialization requires the trusted fixture check")
 	}
 	workingDir, err := os.Getwd()
@@ -256,12 +266,15 @@ func materializeCommand(args []string) error {
 		return err
 	}
 	defer store.Close()
+	if on, e := store.LearningEnabled(context.Background()); e != nil || !on {
+		return ErrDisabled
+	}
 	lesson, runIDs, err := store.materializationSource(context.Background(), scope, *checkID, *lessonEvidenceID)
 	if err != nil {
 		return err
 	}
 	evidenceID, ruleID, err := validatedLessonRule(lesson.Markdown, scope.SkillID)
-	if err != nil || evidenceID != lesson.EvidenceID || ruleID != crlfRuleID {
+	if err != nil || evidenceID != lesson.EvidenceID || transforms[ruleID].apply == nil {
 		return errors.New("current lesson does not contain the allowlisted validated rule")
 	}
 	provenance := materializationProvenance{
@@ -271,6 +284,17 @@ func materializeCommand(args []string) error {
 		SuccessfulRunIDs: runIDs, SuccessfulRunCount: len(runIDs), Rule: ruleID,
 	}
 	files, err := materializedFiles(scope, *nextVersion, provenance)
+	if err == nil {
+		// Keep explicitly marked non-negotiable constraints in the staged draft.
+		body := strings.ReplaceAll(string(sourceBytes), "\r\n", "\n")
+		if a := strings.Index(body, "\n## Always-on rules\n"); a >= 0 {
+			rules := body[a+1:]
+			if b := strings.Index(rules, "\n## "); b >= 0 {
+				rules = rules[:b]
+			}
+			files["SKILL.md"] = append(files["SKILL.md"], []byte("\n"+rules+"\n")...)
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -308,18 +332,16 @@ func materializeCommand(args []string) error {
 }
 
 func materializedFiles(scope Scope, nextVersion string, provenance materializationProvenance) (map[string][]byte, error) {
-	skill := "---\n" +
+	op := transforms[provenance.Rule]
+	skill := "---\nname: " + strconv.Quote(scope.SkillID) + "\ndescription: " + strconv.Quote(op.description) + "\n" +
 		"skill_id: " + strconv.Quote(scope.SkillID) + "\n" +
 		"version: " + strconv.Quote(nextVersion) + "\n" +
 		"trigger: " + strconv.Quote(scope.Trigger) + "\n" +
-		"status: inactive\nrule: " + crlfRuleID + "\n---\n" +
+		"status: inactive\nrule: " + provenance.Rule + "\n---\n" +
 		"# Recovery rule\n\n" +
-		"For matching only, normalize CRLF line endings to LF before searching expected text.\n" +
+		op.description + "\n" +
 		"This candidate remains inactive until separately reviewed and activated.\n"
-	fixtures := []materializedFixture{
-		{Name: "crlf-match", Input: "ERROR:\r\nconnection reset", ExpectedOutput: "ERROR:\nconnection reset", Contains: "ERROR:\nconnection reset", ExpectedMatch: true},
-		{Name: "crlf-negative", Input: "ERROR:\r\nconnection reset", ExpectedOutput: "ERROR:\nconnection reset", Contains: "ERROR:\npermission denied", ExpectedMatch: false},
-	}
+	fixtures := op.tests
 	provenanceBytes, err := json.MarshalIndent(provenance, "", "  ")
 	if err != nil {
 		return nil, err
@@ -335,7 +357,7 @@ func (s *SQLiteStore) materializationSource(ctx context.Context, scope Scope, ch
 	if err := validScope(scope); err != nil {
 		return Lesson{}, nil, err
 	}
-	if checkID != fixtureCheckID || evidenceID == "" {
+	if (checkID != fixtureCheckID && !strings.HasPrefix(checkID, "cases.")) || evidenceID == "" {
 		return Lesson{}, nil, errors.New("a lesson and the fixture check are required")
 	}
 	var lesson Lesson
@@ -348,6 +370,9 @@ func (s *SQLiteStore) materializationSource(ctx context.Context, scope Scope, ch
 		return Lesson{}, nil, err
 	}
 	lesson.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+	if time.Since(lesson.CreatedAt) > s.retention {
+		return Lesson{}, nil, errors.New("expired lesson")
+	}
 	contentHash := hash(lesson.Markdown)
 	rows, err := s.db.QueryContext(ctx, `SELECT u.run_id FROM lesson_usage u JOIN runs r ON r.id=u.run_id
 WHERE u.scope_hash=? AND u.skill_id=? AND u.version=? AND u.trigger_code=? AND u.check_id=? AND u.lesson_id=? AND u.content_hash=?

@@ -28,11 +28,19 @@ func Open(home string) (*SQLiteStore, error) {
 	if home == "" {
 		return nil, errors.New("state directory is required")
 	}
+	if strings.ContainsAny(home, "?#") || strings.HasPrefix(home, "file:") {
+		return nil, errors.New("invalid state path")
+	}
 	if err := os.MkdirAll(home, 0700); err != nil {
 		return nil, err
 	}
-	_ = os.Chmod(home, 0700)
+	if info, e := os.Lstat(home); e != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("require a private real state directory")
+	}
 	path := filepath.Join(home, "learning.sqlite")
+	if info, e := os.Lstat(path); e == nil && !info.Mode().IsRegular() {
+		return nil, errors.New("invalid state file")
+	}
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		return nil, err
@@ -118,17 +126,6 @@ WHERE skill_id=? AND version=? AND trigger_code=? AND status='verified' AND crea
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if len(out) > 0 {
-		ids := make([]any, 0, len(out))
-		for _, item := range out {
-			ids = append(ids, item.ID)
-		}
-		query, args := inQuery(`UPDATE lessons SET use_count=use_count+1,last_used_at=? WHERE id IN (%s)`, ids)
-		args = append([]any{time.Now().UTC().Format(time.RFC3339Nano)}, args...)
-		if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
-			return nil, err
-		}
-	}
 	return out, nil
 }
 
@@ -186,6 +183,9 @@ func (s *SQLiteStore) commitRunWithUsage(ctx context.Context, scope Scope, resul
 			}
 			if status != "verified" || currentEvidence != lesson.EvidenceID || hash(currentMarkdown) != hash(strings.ReplaceAll(lesson.Markdown, "\r\n", "\n")) {
 				return errors.New("verified lesson changed before usage could be recorded")
+			}
+			if _, err = tx.ExecContext(ctx, "UPDATE lessons SET use_count=use_count+1,last_used_at=? WHERE id=?", at.Format(time.RFC3339Nano), lesson.ID); err != nil {
+				return err
 			}
 			if _, err = tx.ExecContext(ctx, `INSERT INTO lesson_usage(run_id,scope_hash,skill_id,version,trigger_code,check_id,lesson_id,content_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, runID, scopeHash(scope), scope.SkillID, scope.Version, scope.Trigger, checkID, lesson.ID, hash(currentMarkdown), at.Format(time.RFC3339Nano)); err != nil {
 				return err
@@ -258,7 +258,7 @@ func (s *SQLiteStore) prune(ctx context.Context, now time.Time) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM lesson_usage WHERE run_id NOT IN (SELECT id FROM runs)`); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM lessons WHERE status='quarantined' AND created_at<?`, cutoff); err != nil {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM lessons WHERE created_at<?`, cutoff); err != nil {
 		return err
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM lessons WHERE created_at<? AND status='verified'`, cutoff); err != nil {

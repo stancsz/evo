@@ -74,9 +74,6 @@ func run(args []string, out io.Writer, lookupEnv func(string) (string, bool), cd
 			if _, err := validateCDPEndpoint(endpoint); err != nil {
 				return err
 			}
-			if !cdpDiscoveryVerified {
-				return errors.New("CDP is disabled until pinned Chromium target-discovery scope is verified")
-			}
 			if engine != "google" && engine != "bing" {
 				return errors.New("web engine must be google or bing")
 			}
@@ -135,7 +132,12 @@ func run(args []string, out io.Writer, lookupEnv func(string) (string, bool), cd
 	if err != nil {
 		return err
 	}
-	return writeJSON(out, output{Mode: "local", Query: strings.TrimSpace(query), Results: hits})
+	hits = limitHits(hits)
+	for i := range hits {
+		hits[i].Content = ""
+		hits[i].Metadata = nil
+	}
+	return writeJSON(out, output{Mode: "local", Results: hits})
 }
 
 func writeJSON(out io.Writer, value any) error {

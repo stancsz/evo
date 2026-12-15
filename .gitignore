@@ -2,6 +2,7 @@
 /bin/
 *.exe
 /.materialize-demo-*/
-/.lite-skill/
+.lite-skill/
 *.sqlite*
 *.jsonl
+/.materialize-stage-*/
