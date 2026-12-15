@@ -18,7 +18,7 @@ lite-skill run clean-project --query relevant
 lite-skill install clean-project --out installed-copy
 ```
 
-`run PATH` performs the two file checks around the optional evidence read. An explicit `--query` retrieves up to three local snippets under the skill�s knowledge directory. External work still needs its own result checks. `install` copies declared Markdown and JSON plus the manifest into a new directory. Use a fresh destination and verify it before changing host discovery. The installer never replaces a previous version.
+`run PATH` performs the two file checks around the optional evidence read. An explicit `--query` retrieves up to three local snippets under the skill's knowledge directory. External work still needs its own result checks. `install` copies declared Markdown and JSON plus the manifest into a new directory. Use a fresh destination and verify it before changing host discovery. The installer never replaces a previous version.
 
 ## 3. Profile, compile and benchmark
 
@@ -53,7 +53,7 @@ The seed verifies the [OKF recovery](../examples/learning/lesson.md). Two distin
 
 ### Authoring contract
 
-The registered transformations are `normalize_crlf_before_match`, `collapse_whitespace`, `trim_space` and `case_fold_lower`. Use a separate trigger for each behavior. Supply 2–100 [JSON cases](../examples/learning/checks.json) with unique names, exact output, a nonempty substring and the expected match boolean. Include a positive, a negative and a changed result. Reserve [different inputs](../examples/learning/held-out.json) for independent testing. The runtime never interprets free-form notes as executable recovery code.
+The registered transformations are `normalize_crlf_before_match`, `collapse_whitespace`, `trim_space` and `case_fold_lower`. Use a separate trigger for each behavior. Supply 2â€“100 [JSON cases](../examples/learning/checks.json) with unique names, exact output, a nonempty substring and the expected match boolean. Include a positive, a negative and a changed result. Reserve [different inputs](../examples/learning/held-out.json) for independent testing. The runtime never interprets free-form notes as executable recovery code.
 
 For other domains, author an explicit Go verifier using `internal/learning.RegisterCheck` in a reviewed build. Deployment of additional transformations requires registering their pure operation and positive and negative regression fixtures. No plugin code is downloaded at runtime.
 
