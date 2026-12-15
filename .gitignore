@@ -1,0 +1,7 @@
+/tmp/
+/bin/
+*.exe
+/.materialize-demo-*/
+/.lite-skill/
+*.sqlite*
+*.jsonl
