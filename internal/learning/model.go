@@ -55,7 +55,9 @@ type RunResult struct {
 	Elapsed           time.Duration
 }
 
+type RetrievalStats struct{ Hits, Experiences int }
 type Metric struct {
+	Retrieval                     *RetrievalStats
 	RunID, Operation              string
 	ResponseBytes                 int64
 	Outcome                       string

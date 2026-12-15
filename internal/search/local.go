@@ -319,6 +319,12 @@ func metadataString(metadata map[string]any, key string) string {
 }
 
 func parseSections(scope, relPath, fileTitle string, metadata map[string]any, body string) []section {
+	return splitSections(scope, relPath, fileTitle, metadata, body, true)
+}
+
+// Ad hoc search keeps a heading's subtree. On-demand retrieval returns
+// just its own text and makes child headings independently addressable.
+func splitSections(scope, relPath, fileTitle string, metadata map[string]any, body string, includeChildren bool) []section {
 	type heading struct {
 		start, level int
 		title        string
@@ -344,7 +350,7 @@ func parseSections(scope, relPath, fileTitle string, metadata map[string]any, bo
 	for i, heading := range headings {
 		end := len(body)
 		for j := i + 1; j < len(headings); j++ {
-			if headings[j].level <= heading.level {
+			if !includeChildren || headings[j].level <= heading.level {
 				end = headings[j].start
 				break
 			}

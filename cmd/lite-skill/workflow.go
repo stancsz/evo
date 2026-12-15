@@ -23,7 +23,7 @@ func packageCommand(args []string, w io.Writer) error {
 	}
 	root := args[1]
 	switch args[0] {
-	case "install":
+	case "install", "compile":
 		if len(args) != 4 || args[2] != "--out" {
 			return errors.New("install PATH --out NEW_DIRECTORY")
 		}
@@ -66,6 +66,7 @@ func packageCommand(args []string, w io.Writer) error {
 			return e
 		}
 		defer dir.Close()
+		var total int64
 		for _, name := range append(m.Files, "lite-skill.yaml") {
 			if name != "lite-skill.yaml" && !strings.HasSuffix(name, ".md") && !strings.HasSuffix(name, ".json") {
 				return fmt.Errorf("unsupported installed data file %q", name)
@@ -74,6 +75,7 @@ func packageCommand(args []string, w io.Writer) error {
 			if e != nil {
 				return e
 			}
+			total += int64(len(data))
 			dest := filepath.Join(stage, name)
 			if e = os.MkdirAll(filepath.Dir(dest), 0700); e != nil {
 				return e
@@ -85,13 +87,14 @@ func packageCommand(args []string, w io.Writer) error {
 		if _, e = inspectSkill(stage); e != nil {
 			return e
 		}
-		for _, action := range []string{"preflight", "complete"} {
-			if _, e = host.Check(stage, action); e != nil {
-				return e
-			}
+		if e = search.StageIndex(stage, target); e != nil {
+			return e
 		}
 		if e = os.Rename(stage, target); e != nil {
 			return e
+		}
+		if args[0] == "compile" {
+			return printJSON(w, compileResult{Command: "compile", Output: target, Files: len(m.Files) + 1, Bytes: total})
 		}
 		return printJSON(w, map[string]any{"installed": m.Name, "files": len(m.Files) + 1})
 	case "lock":
@@ -108,30 +111,23 @@ func packageCommand(args []string, w io.Writer) error {
 		if e = refreshHashes(abs, &m); e != nil {
 			return e
 		}
+		if e = search.BuildIndex(root); e != nil {
+			return fmt.Errorf("locked but index failed; retry index PATH: %w", e)
+		}
 		return printJSON(w, map[string]any{"locked": m.Name})
 	case "run":
-		if len(args) != 2 && (len(args) != 4 || (args[2] != "--evidence" && args[2] != "--query")) {
+		if len(args) != 2 && !(len(args) == 4 && args[2] == "--evidence") && !(len(args) >= 4 && args[2] == "--query") {
 			return errors.New("run PATH [--evidence ID | --query TERMS]")
+		}
+		if len(args) >= 4 && args[2] == "--query" {
+			return querySkill(root, "run", args[3], args[4:], w)
 		}
 		pre, e := host.Check(root, "preflight")
 		if e != nil {
 			return e
 		}
 		packet := map[string]any{"skill": pre.Name, "preflight": "passed"}
-		if len(args) == 4 && args[2] == "--query" {
-			hits, err := search.SearchLocal(filepath.Join(root, "knowledge"), "skill", args[3])
-			if err != nil {
-				return err
-			}
-			snippets := []map[string]string{}
-			for _, hit := range hits {
-				snippets = append(snippets, map[string]string{"id": hit.ID, "path": hit.Path, "snippet": hit.Snippet})
-				if len(snippets) == 3 {
-					break
-				}
-			}
-			packet["wiki"] = snippets
-		} else if len(args) == 4 {
+		if len(args) == 4 {
 			text, e := host.ShowEvidence(root, args[3])
 			if e != nil {
 				return e

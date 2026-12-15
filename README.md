@@ -4,6 +4,12 @@
 
 Teach a skill once, check what it learned, and stage the useful parts for the next executor. Lite Skill is a Go CLI that combines Markdown discovery, scoped Wiki memory, executable checks and local OpenTelemetry. The runtime requires no model, Python interpreter, or background server.
 
+## Retrieve only what the task needs
+
+Already know the procedure? Use `lite-skill run skills/lite-skill --evidence learn`. Otherwise try `lite-skill ask skills/lite-skill learn`. It finds the named instructions even without a knowledge directory. Expand just one result with `lite-skill show skills/lite-skill learn`.
+
+[On-demand retrieval](docs/retrieval.md) covers the thin entry, scoped lesson recall, the local index and a replay that counts tokens through expansion.
+
 ## Start in a checkout
 
 Use Go 1.25 or newer. Run `go install ./cmd/lite-skill` and put the Go bin directory on PATH. Alternatively build a single binary with `go build -o lite-skill ./cmd/lite-skill` and invoke it by path.

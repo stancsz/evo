@@ -4,6 +4,12 @@
 
 让强模型把经验写成可验证的技能，让执行端只加载这次任务需要的知识。Lite Skill 把 Markdown、LLM Wiki、检查清单和 OpenTelemetry 集中在一个 Go 程序里。
 
+## 按需检索指令和经验
+
+知道操作 ID 时直接运行 `lite-skill run skills/lite-skill --evidence learn`。不知道 ID 时用 `lite-skill ask skills/lite-skill learn` 查找。需要更多内容时用 `lite-skill show skills/lite-skill learn` 展开单条结果。简单任务直接运行 `lite-skill run PATH`，跳过检索。
+
+要同时召回已验证的历史经验，在查询时加上来自可信任务上下文的 `--skill ID --version V --trigger CODE`。个人笔记和联网搜索保持独立。参见[检索与基准说明](docs/retrieval.md)。
+
 ## 快速开始
 
 使用 Go 1.25 或更新版本，在仓库根目录运行以下命令。请确认 Go 的 bin 目录在 PATH 中。

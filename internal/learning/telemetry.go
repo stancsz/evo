@@ -60,6 +60,9 @@ func appendOTLP(ctx context.Context, root string, metric Metric, maxLines int) e
 			intAttr("lite_skill.memory.verified", int64(metric.Promoted)),
 		},
 	}
+	if stats := metric.Retrieval; stats != nil {
+		span.Attributes = append(span.Attributes, intAttr("lite_skill.retrieval.hits", int64(stats.Hits)), intAttr("lite_skill.retrieval.experiences", int64(stats.Experiences)), intAttr("lite_skill.response.estimated_tokens", (metric.ResponseBytes+3)/4))
+	}
 	if metric.Outcome == "verified" {
 		span.Status = &tracepb.Status{Code: tracepb.Status_STATUS_CODE_OK}
 	} else {

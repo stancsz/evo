@@ -14,12 +14,12 @@ import (
 )
 
 // RecordCommand never captures arguments, result text, paths, or search queries.
-func RecordCommand(op string, status int, started time.Time, size int64) {
+func RecordCommand(op string, status int, started time.Time, size int64, stats *RetrievalStats) {
 	if os.Getenv("OTEL_SDK_DISABLED") == "true" {
 		return
 	}
 	switch op {
-	case "audit", "profile", "compile", "benchmark", "search", "check", "materialize", "init", "optimize", "workflow", "inspect", "validate", "context", "install", "evidence", "wiki", "route", "checkpoint", "resume":
+	case "index", "ask", "show", "audit", "profile", "compile", "benchmark", "search", "check", "materialize", "init", "optimize", "workflow", "inspect", "validate", "context", "install", "evidence", "wiki", "route", "checkpoint", "resume":
 	default:
 		return
 	}
@@ -36,7 +36,7 @@ func RecordCommand(op string, status int, started time.Time, size int64) {
 	if status != 0 {
 		outcome = "failed"
 	}
-	_ = store.AppendTelemetry(ctx, Metric{CreatedAt: time.Now(), Operation: "lite_skill." + op, Elapsed: time.Since(started), Outcome: outcome, ResponseBytes: size})
+	_ = store.AppendTelemetry(ctx, Metric{CreatedAt: time.Now(), Operation: "lite_skill." + op, Elapsed: time.Since(started), Outcome: outcome, ResponseBytes: size, Retrieval: stats})
 }
 
 func telemetryCommand(args []string) error {
@@ -72,8 +72,9 @@ func telemetryCommand(args []string) error {
 		return errors.New("report takes no arguments")
 	}
 	type counter struct {
-		Runs, Failed, ResponseBytes int
-		ElapsedMS                   float64
+		Runs, Failed, ResponseBytes                           int
+		Queries, WithHits, Hits, Experiences, EstimatedTokens int
+		ElapsedMS                                             float64
 	}
 	type field struct {
 		Key   string
@@ -115,11 +116,22 @@ func telemetryCommand(args []string) error {
 						fmt.Sscan(p.EndTimeUnixNano, &end)
 						c.ElapsedMS += float64(end-start) / 1e6
 						for _, a := range p.Attributes {
-							if a.Key == "lite_skill.response.bytes" {
-								var v int
-								fmt.Sscan(a.Value.IntValue, &v)
-								if v > 0 {
-									c.ResponseBytes += v
+							var n int
+							fmt.Sscan(a.Value.IntValue, &n)
+							switch a.Key {
+							case "lite_skill.retrieval.hits":
+								c.Queries++
+								c.Hits += n
+								if n > 0 {
+									c.WithHits++
+								}
+							case "lite_skill.retrieval.experiences":
+								c.Experiences += n
+							case "lite_skill.response.estimated_tokens":
+								c.EstimatedTokens += n
+							case "lite_skill.response.bytes":
+								if n > 0 {
+									c.ResponseBytes += n
 								}
 							}
 						}
