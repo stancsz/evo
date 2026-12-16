@@ -1,24 +1,24 @@
 {
   "schema": "lite-skill/host-replay/1",
   "title": "Installed host skill context replay",
-  "summary": "Host-visible context for ten installed skill and host pairs, counted before and after the entry change. The same aggregate was reproduced locally twice from a private capture.",
+  "summary": "Paired scenarios for four installed skills and global AGENTS.md on each of two hosts.",
   "methodology": {
-    "replay": "Host-visible context is reconstructed locally from captured host transcripts.",
+    "replay": "Local reconstruction from installed files and scenario fixtures.",
     "paths": "Installed skill paths are normalized before any text is counted.",
     "modeled_text": "Hook and import text is modeled, and command replies come from the local runtime.",
     "counted": "Entry counts cover the entry prompt. Replay counts cover the entry, commands and replies.",
     "tokenizer": "o200k_base",
     "live_paid_workload": false,
     "billing_claim": false,
-    "privacy": "Captured sessions stay private. Only allowlisted counts are published in this file."
+    "privacy": "Only component names, host labels and counts are published."
   },
   "reproduce": {
     "command": "jq -r '.rows | group_by(.host)[] | \"\\(.[0].host): entry \\(map(.entry_before)|add) -> \\(map(.entry_after)|add), replay \\(map(.replay_before)|add) -> \\(map(.replay_after)|add)\"' docs/evidence/host-replay.json",
-    "note": "Aggregates the committed subset only. It reproduces the published statistics, not the private capture and not the tokenization."
+    "note": "Sums published counts. Repeating tokenization requires private fixtures."
   },
   "rows": [
     {
-      "component": "A",
+      "component": "Offload",
       "host": "claude",
       "entry_before": 7648,
       "entry_after": 371,
@@ -26,7 +26,7 @@
       "replay_after": 2053
     },
     {
-      "component": "A",
+      "component": "Offload",
       "host": "codex",
       "entry_before": 7648,
       "entry_after": 371,
@@ -34,7 +34,7 @@
       "replay_after": 2442
     },
     {
-      "component": "B",
+      "component": "Advisor",
       "host": "claude",
       "entry_before": 4469,
       "entry_after": 296,
@@ -42,7 +42,7 @@
       "replay_after": 1867
     },
     {
-      "component": "B",
+      "component": "Advisor",
       "host": "codex",
       "entry_before": 4469,
       "entry_after": 296,
@@ -50,7 +50,7 @@
       "replay_after": 2256
     },
     {
-      "component": "C",
+      "component": "Second Brain",
       "host": "claude",
       "entry_before": 2440,
       "entry_after": 213,
@@ -58,7 +58,7 @@
       "replay_after": 1509
     },
     {
-      "component": "C",
+      "component": "Second Brain",
       "host": "codex",
       "entry_before": 2156,
       "entry_after": 213,
@@ -66,7 +66,7 @@
       "replay_after": 1902
     },
     {
-      "component": "D",
+      "component": "Global AGENTS.md",
       "host": "claude",
       "entry_before": 1004,
       "entry_after": 394,
@@ -74,7 +74,7 @@
       "replay_after": 2335
     },
     {
-      "component": "D",
+      "component": "Global AGENTS.md",
       "host": "codex",
       "entry_before": 1004,
       "entry_after": 394,
@@ -82,7 +82,7 @@
       "replay_after": 2724
     },
     {
-      "component": "E",
+      "component": "Next",
       "host": "claude",
       "entry_before": 873,
       "entry_after": 204,
@@ -90,7 +90,7 @@
       "replay_after": 1325
     },
     {
-      "component": "E",
+      "component": "Next",
       "host": "codex",
       "entry_before": 873,
       "entry_after": 204,
