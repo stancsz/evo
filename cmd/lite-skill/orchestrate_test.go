@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -950,5 +952,372 @@ func TestOrchestrateRouteUsesProjectTotals(t *testing.T) {
 	}
 	if quietProjection["total_tokens"] != float64(200000) {
 		t.Fatalf("the ledger and the request baseline must not be summed: %v", quietProjection)
+	}
+}
+
+// orchestrateTelemetryRecords returns the flat attributes of every local log
+// record of the telemetry log.
+func orchestrateTelemetryRecords(t *testing.T, home string) []map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(home, "telemetry.jsonl"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var records []map[string]any
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var payload map[string]any
+		if err := json.Unmarshal([]byte(line), &payload); err != nil {
+			continue
+		}
+		logs, ok := payload["resourceLogs"].([]any)
+		if !ok || len(logs) == 0 {
+			continue
+		}
+		resource, _ := logs[0].(map[string]any)
+		scopes, _ := resource["scopeLogs"].([]any)
+		if len(scopes) == 0 {
+			continue
+		}
+		scope, _ := scopes[0].(map[string]any)
+		entries, _ := scope["logRecords"].([]any)
+		if len(entries) == 0 {
+			continue
+		}
+		entry, _ := entries[0].(map[string]any)
+		attributes, _ := entry["attributes"].([]any)
+		flat := map[string]any{}
+		for _, attribute := range attributes {
+			item, _ := attribute.(map[string]any)
+			key, _ := item["key"].(string)
+			key = strings.TrimPrefix(key, "lite_skill.orchestrate.")
+			value, _ := item["value"].(map[string]any)
+			for _, raw := range value {
+				flat[key] = raw
+			}
+		}
+		records = append(records, flat)
+	}
+	return records
+}
+
+// orchestrateNumber reads a recorded counter that may be a JSON number or an
+// integer rendered as a string.
+func orchestrateNumber(record map[string]any, key string) float64 {
+	switch value := record[key].(type) {
+	case float64:
+		return value
+	case string:
+		parsed, err := strconv.ParseFloat(value, 64)
+		if err != nil {
+			return -1
+		}
+		return parsed
+	}
+	return -1
+}
+
+func TestOrchestrateTelemetryWritesOneBoundedRecord(t *testing.T) {
+	skillRoot, project := newOrchestratorFixture(t)
+	home := useOrchestratorHome(t)
+	result := mustOrchestrate(t, skillRoot, "route", `{"kind":"creative","worker":"luna-worker","adapter":"offload"}`)
+	if result["action"] != "route" {
+		t.Fatalf("route: %v", result)
+	}
+	records := orchestrateTelemetryRecords(t, home)
+	if len(records) != 1 {
+		t.Fatalf("expected one record, got %d", len(records))
+	}
+	record := records[0]
+	if record["action"] != "route" || record["status"] != "ok" {
+		t.Fatalf("record: %v", record)
+	}
+	if record["route_kind"] != "creative" {
+		t.Fatalf("route kind: %v", record)
+	}
+	if record["requested_worker"] != "luna-worker" || record["requested_adapter"] != "offload" {
+		t.Fatalf("requested fields: %v", record)
+	}
+	if record["requested_model"] != "gpt-6-luna" || record["requested_effort"] != "low" {
+		t.Fatalf("requested worker fields: %v", record)
+	}
+	if record["recommended_lead_model"] != "gpt-6.2-sol" || record["recommended_lead_effort"] != "high" {
+		t.Fatalf("recommended lead fields: %v", record)
+	}
+	if _, present := record["actual_model"]; present {
+		t.Fatalf("a recommendation must never be recorded as actual: %v", record)
+	}
+	if _, present := record["actual_effort"]; present {
+		t.Fatalf("a recommendation must never be recorded as actual: %v", record)
+	}
+	if record["policy_digest"] == nil || record["policy_digest"] == "" {
+		t.Fatalf("policy digest missing: %v", record)
+	}
+	if record["elapsed_ms"] == nil {
+		t.Fatalf("elapsed missing: %v", record)
+	}
+	data, err := os.ReadFile(filepath.Join(home, "telemetry.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hexTrace := false
+	for _, line := range strings.Split(string(data), "\n") {
+		if !strings.Contains(line, "resourceSpans") {
+			continue
+		}
+		var payload map[string]any
+		if err := json.Unmarshal([]byte(line), &payload); err != nil {
+			t.Fatal(err)
+		}
+		spans := payload["resourceSpans"].([]any)
+		resource := spans[0].(map[string]any)
+		scopes := resource["scopeSpans"].([]any)
+		scope := scopes[0].(map[string]any)
+		entries := scope["spans"].([]any)
+		span := entries[0].(map[string]any)
+		trace, _ := span["traceId"].(string)
+		if _, err := hex.DecodeString(trace); err == nil && len(trace) == 32 {
+			hexTrace = true
+		}
+	}
+	if !hexTrace {
+		t.Fatal("the trace identifier must be hex")
+	}
+	for _, secret := range []string{project, skillRoot, "creative", "luna-worker"} {
+		if strings.Contains(string(data), secret) && secret != "creative" && secret != "luna-worker" {
+			t.Fatalf("the record leaked %q", secret)
+		}
+	}
+}
+
+func TestOrchestrateTelemetryCanBeDisabled(t *testing.T) {
+	skillRoot, _ := newOrchestratorFixture(t)
+	home := useOrchestratorHome(t)
+	t.Setenv("CODEX_ORCHESTRATOR_TELEMETRY", "off")
+	mustOrchestrate(t, skillRoot, "route", `{"kind":"routine"}`)
+	if records := orchestrateTelemetryRecords(t, home); len(records) != 0 {
+		t.Fatalf("records written while disabled: %v", records)
+	}
+	t.Setenv("CODEX_ORCHESTRATOR_TELEMETRY", "on")
+	mustOrchestrate(t, skillRoot, "route", `{"kind":"routine"}`)
+	if records := orchestrateTelemetryRecords(t, home); len(records) != 1 {
+		t.Fatalf("records after enabling: %v", records)
+	}
+}
+
+func TestOrchestrateTelemetryRecordsMetricsAndErrors(t *testing.T) {
+	skillRoot, project := newOrchestratorFixture(t)
+	home := useOrchestratorHome(t)
+	base := map[string]any{
+		"task":       "metric-task",
+		"owner":      "lead",
+		"revision":   "r1",
+		"action":     "implement",
+		"project":    project,
+		"scope":      []string{"cmd/lite-skill/main.go"},
+		"kind":       "creative",
+		"authorized": true,
+	}
+	mustOrchestrate(t, skillRoot, "begin", orchestratorJSON(t, base))
+	finish := mergeOrchestrator(base, map[string]any{
+		"verified": true,
+		"receipt":  "run-77",
+		"evidence": "go test ./... passed",
+		"changed":  []string{"cmd/lite-skill/main.go"},
+		"metrics": map[string]any{
+			"actual_model":        "gpt-6.2-sol",
+			"actual_effort":       "high",
+			"session_reused":      true,
+			"input_tokens":        1200,
+			"cached_input_tokens": 800,
+			"output_tokens":       300,
+			"billed_usd":          0.25,
+			"estimated_usd":       0.2,
+		},
+	})
+	mustOrchestrate(t, skillRoot, "finish", orchestratorJSON(t, finish))
+	records := orchestrateTelemetryRecords(t, home)
+	if len(records) != 2 {
+		t.Fatalf("expected one record per action, got %d", len(records))
+	}
+	record := records[1]
+	if record["action"] != "finish" || record["outcome"] != "complete" || record["verified"] != true {
+		t.Fatalf("finish record: %v", record)
+	}
+	if orchestrateNumber(record, "input_tokens") != 1200 || orchestrateNumber(record, "cached_input_tokens") != 800 || orchestrateNumber(record, "output_tokens") != 300 {
+		t.Fatalf("counters: %v", record)
+	}
+	if orchestrateNumber(record, "billed_usd") != 0.25 || orchestrateNumber(record, "estimated_usd") != 0.2 {
+		t.Fatalf("amounts: %v", record)
+	}
+	if record["session_reused"] != true {
+		t.Fatalf("session reuse: %v", record)
+	}
+	if record["actual_model"] != "gpt-6.2-sol" || record["actual_effort"] != "high" {
+		t.Fatalf("actual model: %v", record)
+	}
+	if _, present := record["scope_count"]; !present {
+		t.Fatalf("scope count missing: %v", record)
+	}
+	data, err := os.ReadFile(filepath.Join(home, "telemetry.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"run-77", "go test ./... passed", project, "metric-task"} {
+		if strings.Contains(string(data), secret) {
+			t.Fatalf("the record leaked %q", secret)
+		}
+	}
+	invalid := mergeOrchestrator(base, map[string]any{
+		"task":    "metric-task-2",
+		"metrics": map[string]any{"input_tokens": -5},
+	})
+	invalid["metrics"].(map[string]any)["output_tokens"] = 0
+	if _, err := runOrchestrate(t, skillRoot, "finish", orchestratorJSON(t, invalid)); err == nil {
+		t.Fatal("a negative counter was accepted")
+	}
+	records = orchestrateTelemetryRecords(t, home)
+	if len(records) != 3 {
+		t.Fatalf("an error must still record one line: %d", len(records))
+	}
+	if records[2]["status"] != "error" || records[2]["outcome"] != "failed" {
+		t.Fatalf("error record: %v", records[2])
+	}
+}
+
+func TestOrchestrateTelemetryOmitsRawIdentifiersOnFailure(t *testing.T) {
+	skillRoot, _ := newOrchestratorFixture(t)
+	home := useOrchestratorHome(t)
+	if _, err := runOrchestrate(t, skillRoot, "route", `{"kind":"routine","worker":"secret-worker"}`); err == nil {
+		t.Fatal("an unknown worker was accepted")
+	}
+	records := orchestrateTelemetryRecords(t, home)
+	if len(records) != 1 {
+		t.Fatalf("records: %d", len(records))
+	}
+	record := records[0]
+	if record["status"] != "error" || record["outcome"] != "failed" {
+		t.Fatalf("record: %v", record)
+	}
+	for _, key := range []string{"requested_worker", "route_kind", "requested_model", "requested_effort", "requested_adapter", "actual_model"} {
+		if _, present := record[key]; present {
+			t.Fatalf("%s must be absent on a failed action: %v", key, record)
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(home, "telemetry.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "secret-worker") {
+		t.Fatal("the record leaked the input worker")
+	}
+}
+
+func TestOrchestrateTelemetrySeparatesUnknownAndFalseReuse(t *testing.T) {
+	skillRoot, project := newOrchestratorFixture(t)
+	home := useOrchestratorHome(t)
+	finish := func(id string, metrics map[string]any) {
+		base := map[string]any{
+			"task":       id,
+			"owner":      "lead",
+			"revision":   "r1",
+			"action":     "implement",
+			"project":    project,
+			"scope":      []string{"cmd/lite-skill/main.go"},
+			"kind":       "creative",
+			"authorized": true,
+		}
+		mustOrchestrate(t, skillRoot, "begin", orchestratorJSON(t, base))
+		payload := mergeOrchestrator(base, map[string]any{
+			"verified": true,
+			"receipt":  "run-" + id,
+			"evidence": "verified",
+			"changed":  []string{"cmd/lite-skill/main.go"},
+		})
+		if metrics != nil {
+			payload["metrics"] = metrics
+		}
+		mustOrchestrate(t, skillRoot, "finish", orchestratorJSON(t, payload))
+	}
+	finish("reuse-unknown", nil)
+	finish("reuse-false", map[string]any{"session_reused": false})
+	records := orchestrateTelemetryRecords(t, home)
+	if len(records) != 4 {
+		t.Fatalf("expected two records per task, got %d", len(records))
+	}
+	unknown := records[1]
+	if _, present := unknown["session_reused"]; present {
+		t.Fatalf("an unknown reuse must be omitted: %v", unknown)
+	}
+	explicit := records[3]
+	if value, present := explicit["session_reused"]; !present || value != false {
+		t.Fatalf("an explicit false reuse must be recorded: %v", explicit)
+	}
+}
+
+func TestOrchestrateTelemetryJoinsRouteAndLifecycle(t *testing.T) {
+	skillRoot, project := newOrchestratorFixture(t)
+	home := useOrchestratorHome(t)
+	other := filepath.Join(t.TempDir(), "other-project")
+	if err := os.MkdirAll(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	base := map[string]any{
+		"task":       "join-task",
+		"owner":      "lead",
+		"revision":   "r1",
+		"action":     "implement",
+		"project":    project,
+		"scope":      []string{"cmd/lite-skill/main.go"},
+		"kind":       "creative",
+		"worker":     "luna-worker",
+		"authorized": true,
+	}
+	mustOrchestrate(t, skillRoot, "route", `{"kind":"creative","worker":"luna-worker","task":"join-task","project":`+orchestratorQuote(t, project)+`}`)
+	mustOrchestrate(t, skillRoot, "begin", orchestratorJSON(t, base))
+	finish := mergeOrchestrator(base, map[string]any{
+		"verified": true,
+		"receipt":  "run-1",
+		"evidence": "verified",
+		"changed":  []string{"cmd/lite-skill/main.go"},
+	})
+	mustOrchestrate(t, skillRoot, "finish", orchestratorJSON(t, finish))
+	records := orchestrateTelemetryRecords(t, home)
+	if len(records) != 3 {
+		t.Fatalf("records: %d", len(records))
+	}
+	route, begun, finished := records[0], records[1], records[2]
+	if route["project_scope"] == nil || route["task_scope"] == nil {
+		t.Fatalf("the route must carry the scope digests: %v", route)
+	}
+	if route["project_scope"] != begun["project_scope"] || route["task_scope"] != begun["task_scope"] {
+		t.Fatalf("the route and the task must join: %v vs %v", route, begun)
+	}
+	if begun["task_scope"] != finished["task_scope"] || begun["project_scope"] != finished["project_scope"] {
+		t.Fatalf("the lifecycle must join: %v vs %v", begun, finished)
+	}
+	if finished["route_kind"] != "creative" || finished["requested_worker"] != "luna-worker" {
+		t.Fatalf("the lifecycle must carry the kind and the worker: %v", finished)
+	}
+	if _, present := route["actual_model"]; present {
+		t.Fatalf("a route must not record an actual model: %v", route)
+	}
+	mustOrchestrate(t, skillRoot, "route", `{"kind":"routine","task":"join-task","project":`+orchestratorQuote(t, other)+`}`)
+	latest := orchestrateTelemetryRecords(t, home)
+	foreign := latest[len(latest)-1]
+	if foreign["task_scope"] == route["task_scope"] {
+		t.Fatalf("the task digest must be scoped by project: %v", foreign)
+	}
+	data, err := os.ReadFile(filepath.Join(home, "telemetry.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "join-task") || strings.Contains(string(data), project) {
+		t.Fatal("the record leaked a raw identifier")
 	}
 }

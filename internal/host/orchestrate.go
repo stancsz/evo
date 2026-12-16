@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/stancsz/lite-skill/internal/learning"
 )
 
 // Orchestrator kernel for the optional codex-orchestrator skill.
@@ -50,6 +52,8 @@ type Policy struct {
 	MaxWorkers int                         `json:"max_workers"`
 	Leads      map[string]PolicyAssignment `json:"leads"`
 	Workers    map[string]PolicyAssignment `json:"workers"`
+	// Digest identifies the validated policy file without exposing it.
+	Digest string `json:"-"`
 }
 
 // Frozen v1 routing table. A policy file that drifts from this table is
@@ -95,24 +99,25 @@ type OrchestratorEnv struct {
 
 // OrchestratorInput is the single JSON object accepted on stdin.
 type OrchestratorInput struct {
-	Task       string             `json:"task"`
-	Owner      string             `json:"owner"`
-	Revision   string             `json:"revision"`
-	Action     string             `json:"action"`
-	Project    string             `json:"project"`
-	Scope      []string           `json:"scope"`
-	Kind       string             `json:"kind"`
-	Next       string             `json:"next"`
-	Goal       string             `json:"goal"`
-	Authorized bool               `json:"authorized"`
-	Worker     string             `json:"worker"`
-	Receipt    string             `json:"receipt"`
-	Cause      string             `json:"cause"`
-	Evidence   string             `json:"evidence"`
-	Verified   bool               `json:"verified"`
-	Changed    []string           `json:"changed"`
-	Adapter    string             `json:"adapter"`
-	Usage      *OrchestratorUsage `json:"usage"`
+	Task       string               `json:"task"`
+	Owner      string               `json:"owner"`
+	Revision   string               `json:"revision"`
+	Action     string               `json:"action"`
+	Project    string               `json:"project"`
+	Scope      []string             `json:"scope"`
+	Kind       string               `json:"kind"`
+	Next       string               `json:"next"`
+	Goal       string               `json:"goal"`
+	Authorized bool                 `json:"authorized"`
+	Worker     string               `json:"worker"`
+	Receipt    string               `json:"receipt"`
+	Cause      string               `json:"cause"`
+	Evidence   string               `json:"evidence"`
+	Verified   bool                 `json:"verified"`
+	Changed    []string             `json:"changed"`
+	Adapter    string               `json:"adapter"`
+	Usage      *OrchestratorUsage   `json:"usage"`
+	Metrics    *OrchestratorMetrics `json:"metrics"`
 	// Token counts are optional host ledger values. They are projections only.
 	ProjectTokens  *int64 `json:"project_tokens"`
 	AstraTokens    *int64 `json:"astra_tokens"`
@@ -130,6 +135,59 @@ type OrchestratorRouteResult struct {
 	Projection   *OrchestratorRouteProjection `json:"projection,omitempty"`
 	Capabilities OrchestratorCapabilities     `json:"capabilities"`
 	Note         string                       `json:"note"`
+}
+
+// OrchestratorMetrics is an optional host receipt of one finished route.
+// An unknown value stays absent instead of becoming a zero.
+type OrchestratorMetrics struct {
+	ActualModel       string   `json:"actual_model"`
+	ActualEffort      string   `json:"actual_effort"`
+	SessionReused     *bool    `json:"session_reused"`
+	InputTokens       *int64   `json:"input_tokens"`
+	CachedInputTokens *int64   `json:"cached_input_tokens"`
+	OutputTokens      *int64   `json:"output_tokens"`
+	BilledUSD         *float64 `json:"billed_usd"`
+	EstimatedUSD      *float64 `json:"estimated_usd"`
+}
+
+// orchestratorValidateMetrics rejects impossible counters and unknown labels.
+func orchestratorValidateMetrics(metrics *OrchestratorMetrics) error {
+	if metrics == nil {
+		return nil
+	}
+	if metrics.ActualModel != "" && !knownOrchestratorModels[metrics.ActualModel] {
+		return fmt.Errorf("metrics.actual_model %q is not a known model", metrics.ActualModel)
+	}
+	if metrics.ActualEffort != "" && !knownOrchestratorEfforts[metrics.ActualEffort] {
+		return fmt.Errorf("metrics.actual_effort %q is not a known effort", metrics.ActualEffort)
+	}
+	for _, entry := range []struct {
+		name  string
+		count *int64
+	}{
+		{"input_tokens", metrics.InputTokens},
+		{"cached_input_tokens", metrics.CachedInputTokens},
+		{"output_tokens", metrics.OutputTokens},
+	} {
+		if entry.count != nil && *entry.count < 0 {
+			return fmt.Errorf("metrics.%s must be a nonnegative integer", entry.name)
+		}
+	}
+	for _, entry := range []struct {
+		name   string
+		amount *float64
+	}{
+		{"billed_usd", metrics.BilledUSD},
+		{"estimated_usd", metrics.EstimatedUSD},
+	} {
+		if entry.amount == nil {
+			continue
+		}
+		if *entry.amount < 0 || math.IsNaN(*entry.amount) || math.IsInf(*entry.amount, 0) {
+			return fmt.Errorf("metrics.%s must be a nonnegative amount", entry.name)
+		}
+	}
+	return nil
 }
 
 // OrchestratorUsage is an optional host receipt of token usage.
@@ -330,21 +388,44 @@ var orchestratorSpawnTools = map[string]bool{
 	"delegate": true, "subagent": true, "subagentstart": true,
 }
 
+// orchestratorObservations collects the bounded facts one action contributes
+// to its local telemetry record.
+type orchestratorObservations struct {
+	Session          string
+	Project          string
+	Task             string
+	State            *orchestratorTask
+	PolicyDigest     string
+	RequestedKind    string
+	RequestedWorker  string
+	RequestedAdapter string
+	HookEvent        string
+	Metrics          *OrchestratorMetrics
+}
+
 // Orchestrate runs one orchestrate action for a skill folder.
 func Orchestrate(root, action string, raw []byte, env OrchestratorEnv) (any, error) {
+	started := time.Now()
+	observations := &orchestratorObservations{}
+	result, err := orchestrateAction(root, action, raw, env, observations)
+	writeOrchestratorTelemetry(env, action, observations, result, err, time.Since(started))
+	return result, err
+}
+
+func orchestrateAction(root, action string, raw []byte, env OrchestratorEnv, observations *orchestratorObservations) (any, error) {
 	switch action {
 	case "route":
-		return orchestrateRoute(root, raw, env)
+		return orchestrateRoute(root, raw, env, observations)
 	case "hook":
-		return orchestrateHook(root, raw, env)
+		return orchestrateHook(root, raw, env, observations)
 	case "begin", "pause", "resume", "fail", "finish", "status":
-		return orchestrateLifecycle(root, action, raw, env)
+		return orchestrateLifecycle(root, action, raw, env, observations)
 	default:
 		return nil, fmt.Errorf("unknown action %q; use route, begin, pause, resume, fail, finish, status, or hook", action)
 	}
 }
 
-func orchestrateRoute(root string, raw []byte, env OrchestratorEnv) (any, error) {
+func orchestrateRoute(root string, raw []byte, env OrchestratorEnv, observations *orchestratorObservations) (any, error) {
 	policy, err := loadOrchestratorPolicy(root)
 	if err != nil {
 		return nil, err
@@ -380,6 +461,18 @@ func orchestrateRoute(root string, raw []byte, env OrchestratorEnv) (any, error)
 	adapter, err := orchestratorAdapter(input, worker)
 	if err != nil {
 		return nil, err
+	}
+	observations.RequestedKind = kind
+	observations.RequestedWorker = worker
+	observations.RequestedAdapter = strings.TrimSpace(input.Adapter)
+	observations.PolicyDigest = policy.Digest
+	if supplied := strings.TrimSpace(input.Project); supplied != "" {
+		if cleaned, projectErr := orchestratorProject(supplied); projectErr == nil {
+			observations.Project = cleaned
+		}
+	}
+	if supplied := strings.TrimSpace(input.Task); supplied != "" && stateIDPattern.MatchString(supplied) {
+		observations.Task = supplied
 	}
 	result.Adapter = adapter
 	ledger, err := orchestratorProjectLedger(env, input.Project)
@@ -554,21 +647,21 @@ func orchestratorProjection(input OrchestratorInput, ledger *OrchestratorProject
 	}
 	return projection, nil
 }
-func orchestrateLifecycle(root, action string, raw []byte, env OrchestratorEnv) (any, error) {
+func orchestrateLifecycle(root, action string, raw []byte, env OrchestratorEnv, observations *orchestratorObservations) (any, error) {
 	input, err := decodeOrchestratorInput(raw)
 	if err != nil {
 		return nil, err
 	}
 	switch action {
 	case "begin":
-		return orchestrateBegin(root, input, env)
+		return orchestrateBegin(root, input, env, observations)
 	case "status":
-		return orchestrateStatus(root, input, env)
+		return orchestrateStatus(root, input, env, observations)
 	}
-	return orchestrateMutate(root, action, input, env)
+	return orchestrateMutate(root, action, input, env, observations)
 }
 
-func orchestrateBegin(root string, input OrchestratorInput, env OrchestratorEnv) (any, error) {
+func orchestrateBegin(root string, input OrchestratorInput, env OrchestratorEnv, observations *orchestratorObservations) (any, error) {
 	policy, err := loadOrchestratorPolicy(root)
 	if err != nil {
 		return nil, err
@@ -641,6 +734,11 @@ func orchestrateBegin(root string, input OrchestratorInput, env OrchestratorEnv)
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
+	observations.Project = project
+	observations.Task = taskID
+	observations.PolicyDigest = policy.Digest
+	observations.RequestedKind = kind
+	observations.RequestedWorker = worker
 	err = withOrchestratorLock(taskDir, taskID, func() error {
 		if _, err := os.Lstat(filepath.Join(taskDir, taskID+".json")); err == nil {
 			return fmt.Errorf("task %q already exists; dispatch is not repeated", taskID)
@@ -657,8 +755,9 @@ func orchestrateBegin(root string, input OrchestratorInput, env OrchestratorEnv)
 	return result, nil
 }
 
-func orchestrateStatus(root string, input OrchestratorInput, env OrchestratorEnv) (any, error) {
-	if _, err := loadOrchestratorPolicy(root); err != nil {
+func orchestrateStatus(root string, input OrchestratorInput, env OrchestratorEnv, observations *orchestratorObservations) (any, error) {
+	policy, err := loadOrchestratorPolicy(root)
+	if err != nil {
 		return nil, err
 	}
 	project, err := orchestratorProject(firstNonEmpty(input.Project, env.Project))
@@ -676,10 +775,16 @@ func orchestrateStatus(root string, input OrchestratorInput, env OrchestratorEnv
 	if err := orchestratorBinding(state, input, bindingOptional); err != nil {
 		return nil, err
 	}
+	observations.Project = state.Project
+	observations.Task = state.Task
+	observations.PolicyDigest = policy.Digest
+	observations.RequestedKind = state.Kind
+	observations.RequestedWorker = state.Worker
+	observations.State = &state
 	return orchestratorLifecycleResult("status", state, ""), nil
 }
 
-func orchestrateMutate(root, action string, input OrchestratorInput, env OrchestratorEnv) (any, error) {
+func orchestrateMutate(root, action string, input OrchestratorInput, env OrchestratorEnv, observations *orchestratorObservations) (any, error) {
 	policy, err := loadOrchestratorPolicy(root)
 	if err != nil {
 		return nil, err
@@ -693,6 +798,15 @@ func orchestrateMutate(root, action string, input OrchestratorInput, env Orchest
 		return nil, errors.New("task ID must use 1-64 letters, digits, underscores, or hyphens")
 	}
 	candidate := ""
+	observations.Project = project
+	observations.Task = taskID
+	observations.PolicyDigest = policy.Digest
+	if action == "finish" {
+		if err := orchestratorValidateMetrics(input.Metrics); err != nil {
+			return nil, err
+		}
+		observations.Metrics = input.Metrics
+	}
 	state, err := mutateOrchestratorTask(env, project, taskID, func(current *orchestratorTask) error {
 		if err := orchestratorBinding(*current, input, orchestratorBindingFor(action)); err != nil {
 			return err
@@ -790,6 +904,9 @@ func orchestrateMutate(root, action string, input OrchestratorInput, env Orchest
 	if err != nil {
 		return nil, err
 	}
+	observations.State = &state
+	observations.RequestedKind = state.Kind
+	observations.RequestedWorker = state.Worker
 	if action == "finish" && state.Status == "complete" {
 		path, err := stageOrchestratorCandidate(env, policy, state)
 		if err != nil {
@@ -1325,6 +1442,7 @@ func loadOrchestratorPolicy(root string) (Policy, error) {
 	if err := validateOrchestratorPolicy(policy); err != nil {
 		return policy, err
 	}
+	policy.Digest = digest
 	return policy, nil
 }
 
@@ -1445,7 +1563,7 @@ func orchestratorSameScope(left, right []string) bool {
 // orchestrateHook answers one Codex hook event. An unbound hook is a no-op.
 // A bound hook that cannot be evaluated fails closed with a Codex
 // hook-specific deny instead of silently allowing the tool call.
-func orchestrateHook(root string, raw []byte, env OrchestratorEnv) (any, error) {
+func orchestrateHook(root string, raw []byte, env OrchestratorEnv, observations *orchestratorObservations) (any, error) {
 	taskID := strings.TrimSpace(env.Task)
 	if taskID == "" {
 		return OrchestratorHookResult{Event: "none", Active: false, Reason: "no_task_binding"}, nil
@@ -1457,6 +1575,8 @@ func orchestrateHook(root string, raw []byte, env OrchestratorEnv) (any, error) 
 	if err != nil {
 		return orchestratorDeny(taskID, "unknown", "malformed event: "+err.Error()), nil
 	}
+	observations.Session = event.session
+	observations.HookEvent = event.name
 	switch event.name {
 	case "SessionStart", "PreToolUse", "PostToolUse", "SubagentStart", "SubagentStop", "PreCompact", "Stop":
 	default:
@@ -1483,6 +1603,9 @@ func orchestrateHook(root string, raw []byte, env OrchestratorEnv) (any, error) 
 		}
 		return nil, err
 	}
+	observations.Project = state.Project
+	observations.Task = state.Task
+	observations.State = &state
 	if state.Status != "active" {
 		if event.name == "PreToolUse" {
 			return orchestratorDeny(taskID, state.Status, "task is "+state.Status), nil
@@ -2163,4 +2286,148 @@ func appendOrchestratorReceipt(receipts []OrchestratorReceipt, receipt Orchestra
 		receipts = receipts[len(receipts)-orchestratorMaxReceipts:]
 	}
 	return receipts
+}
+
+// writeOrchestratorTelemetry writes one bounded local record for the action.
+// The record never leaves the machine and never blocks the command.
+func writeOrchestratorTelemetry(env OrchestratorEnv, action string, observations *orchestratorObservations, result any, err error, elapsed time.Duration) {
+	home, homeErr := orchestratorHome(env)
+	if homeErr != nil {
+		return
+	}
+	if !learning.OrchestratorTelemetryEnabled(home) {
+		return
+	}
+	record := orchestratorTelemetryRecord(action, observations, result, err, home, elapsed)
+	_ = learning.AppendOrchestratorRecord(home, record)
+}
+
+// orchestratorTelemetryRecord maps one action to the fixed record schema.
+func orchestratorTelemetryRecord(action string, observations *orchestratorObservations, result any, err error, home string, elapsed time.Duration) learning.OrchestratorRecord {
+	record := learning.OrchestratorRecord{Action: action, Elapsed: elapsed, Status: "ok", Outcome: "ok"}
+	if err != nil {
+		record.Status = "error"
+		record.Outcome = "failed"
+		// A failed action records no raw input identifier.
+		record.RouteKind = ""
+		record.RequestedWorker = ""
+		record.RequestedAdapter = ""
+		record.RequestedModel = ""
+		record.RequestedEffort = ""
+	}
+	if observations == nil {
+		return record
+	}
+	record.ProjectScope = orchestratorScopeID(home, "project", "", observations.Project)
+	record.TaskScope = orchestratorScopeID(home, "task", observations.Project, observations.Task)
+	record.SessionScope = orchestratorScopeID(home, "session", observations.Project, observations.Session)
+	record.PolicyDigest = observations.PolicyDigest
+	record.RouteKind = observations.RequestedKind
+	record.RequestedWorker = observations.RequestedWorker
+	record.RequestedAdapter = observations.RequestedAdapter
+	record.HookEvent = observations.HookEvent
+	switch value := result.(type) {
+	case OrchestratorRouteResult:
+		// A lead is a recommendation, never an actual assignment.
+		record.RecommendedLeadModel = value.Lead.Model
+		record.RecommendedLeadEffort = value.Lead.Effort
+		if value.Worker != nil {
+			record.RequestedModel = value.Worker.Model
+			record.RequestedEffort = value.Worker.Effort
+		}
+	case OrchestratorLifecycleResult:
+		record.Outcome = value.Status
+		record.Verified = value.Verified
+		record.ScopeCount = len(value.Scope)
+		if value.LearningCandidate != "" {
+			record.LearningStatus = "staged_inactive"
+		}
+	case OrchestratorHookResult:
+		record.GuardDecision = value.Decision
+		record.ReasonCode = orchestratorReasonCode(value.Reason)
+		if value.Decision != "" {
+			record.Outcome = value.Decision
+		}
+	}
+	if observations.State != nil {
+		record.Failures = observations.State.TotalFailures
+		record.AmbiguousFailures = observations.State.AmbiguousFailures
+		record.Rework = observations.State.SameCauseFailures
+	}
+	if observations.Metrics != nil {
+		if observations.Metrics.ActualModel != "" {
+			record.ActualModel = observations.Metrics.ActualModel
+		}
+		if observations.Metrics.ActualEffort != "" {
+			record.ActualEffort = observations.Metrics.ActualEffort
+		}
+		record.SessionReused = observations.Metrics.SessionReused
+		record.InputTokens = observations.Metrics.InputTokens
+		record.CachedInputTokens = observations.Metrics.CachedInputTokens
+		record.OutputTokens = observations.Metrics.OutputTokens
+		record.BilledUSD = observations.Metrics.BilledUSD
+		record.EstimatedUSD = observations.Metrics.EstimatedUSD
+	}
+	return record
+}
+
+// orchestratorScopeID returns a pseudonymous identifier scoped to the private
+// home. It never exposes the project, task or session value.
+func orchestratorScopeID(home, kind, project, value string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(home + "\x00" + kind + "\x00" + project + "\x00" + trimmed))
+	return hex.EncodeToString(sum[:6])
+}
+
+// orchestratorReasonCode maps a guard reason to a fixed, bounded code.
+func orchestratorReasonCode(reason string) string {
+	switch {
+	case reason == "":
+		return "none"
+	case strings.HasPrefix(reason, "malformed event"):
+		return "malformed_event"
+	case strings.HasPrefix(reason, "unsupported event"):
+		return "unsupported_event"
+	case reason == "task is missing":
+		return "task_missing"
+	case strings.HasPrefix(reason, "task is "):
+		return "task_not_active"
+	case reason == "task state cannot be validated":
+		return "state_invalid"
+	case reason == "task is not bound to a project":
+		return "project_unbound"
+	case strings.HasPrefix(reason, "event session"):
+		return "session_mismatch"
+	case reason == "duplicate or replayed tool call":
+		return "duplicate_call"
+	case reason == "a worker with this model is already running":
+		return "duplicate_worker"
+	case reason == "worker budget is exhausted":
+		return "worker_budget"
+	case strings.HasPrefix(reason, "spawn "):
+		return "spawn_not_allowed"
+	case strings.HasPrefix(reason, "edit target"):
+		return "edit_scope"
+	case reason == "edit tool does not name a file":
+		return "edit_malformed"
+	case strings.HasPrefix(reason, "a read-only assignment"):
+		return "read_only"
+	case reason == "routing policy validation failed":
+		return "policy_invalid"
+	case reason == "the task scope is invalid":
+		return "scope_invalid"
+	case reason == "guard state is unavailable":
+		return "guard_unavailable"
+	case strings.HasPrefix(reason, "tool call names more than"):
+		return "too_many_files"
+	case strings.HasPrefix(reason, "patch payload is too large"):
+		return "patch_too_large"
+	case strings.HasPrefix(reason, "an edit outside the declared scope"):
+		return "out_of_scope_edit"
+	default:
+		return "unspecified"
+	}
 }
