@@ -44,3 +44,48 @@ This path has no network or personal memory provider. The separate [search comma
 With Python and tiktoken available, run `python -B scripts/benchmark_rag.py OLD_BINARY NEW_BINARY`. Use a baseline built at `385c939`. The development script uses o200k_base and may need to download its tokenizer data once. The Go runtime needs neither dependency.
 
 The replay adds 1 and 100 unrelated topics to the same task. It compares the unmodified entry, the previous optimizer and the thin entry using the same verified lesson. It counts entry, normalized CLI command text and stdout, including the continuation. It checks the requested end marker, lesson, plain output parity, entry growth and cumulative savings. Timings include process startup with local telemetry disabled and prebuilt indexes. Host prompts, model reasoning, actual billing and general task success remain unmeasured.
+
+## Replay installed instructions
+
+Use Python with `tiktoken` and `PyYAML`, plus the current Go CLI on PATH.
+Run `python -B scripts/test_benchmark_installed.py` for the offline smoke test.
+For your own paired runs use `python -B scripts/benchmark_installed.py suite.json`.
+
+Keep the suite private. Supply a JSON array with one row per host and skill.
+For example, this illustrates the fields with placeholder capture text.
+
+```json
+[{
+  "host": "codex",
+  "skill": "lite-skill",
+  "root": "skills/lite-skill",
+  "entry": "SKILL.md",
+  "topics": ["author"],
+  "exclude": ["UNRELATED_CANARY"],
+  "before": {
+    "entry": "original entry text",
+    "messages": ["command", "reply"],
+    "outcome": "checked result"
+  },
+  "after": {
+    "messages": ["command", "reply"],
+    "outcome": "checked result"
+  }
+}]
+```
+
+Record all other visible messages in order, including global imports, applicable hook
+text, repeated reads, commands and replies. Use normalized paths consistently.
+Capture the actual behavior independently, including file effects. Use the same
+outcome digest only for verified equivalent results. Exclude the candidate entry
+and named retrieval commands from the after messages because the replay loads them.
+Use a trusted local manifest, with no existing `unrelated.md`.
+
+The script counts separate UTF-8 messages with o200k_base, invokes the Go runtime
+for each named lookup, then checks that adding 1 and 100 unrelated sections leaves
+the first lookup unchanged. Each host must cut combined entry tokens by at least
+80% and save context for every task. Halving combined task context is reported
+separately. Regressions and mismatched outcomes fail the command.
+
+The caller determines capture completeness. These are replay counts, with no
+claim about hidden prompts, reasoning, cache hits, billed usage or all tasks.
