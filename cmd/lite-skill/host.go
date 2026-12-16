@@ -101,6 +101,11 @@ func hostCommand(args []string, output, diagnostics io.Writer, input io.Reader) 
 			return err
 		}
 		return printJSON(output, result)
+	case "orchestrate":
+		if len(args) != 3 {
+			return errors.New("usage: lite-skill orchestrate ROOT ACTION")
+		}
+		return orchestrateCommand(args[1:], output, diagnostics, input)
 	case "mcp":
 		options, err := parseOptions(args[1:])
 		if err != nil {
@@ -158,5 +163,5 @@ func printJSON(output io.Writer, value any) error {
 }
 
 func usageError() error {
-	return errors.New("usage: lite-skill check PATH --action inspect|preflight|complete | route --scope inspect|go|execute | context refresh PATH [--cache ABS_PATH] | checkpoint PATH --id ID [--cache ABS_PATH] | resume PATH --id ID [--cache ABS_PATH] | mcp --root PATH")
+	return errors.New("usage: lite-skill check PATH --action inspect|preflight|complete | route --scope inspect|go|execute | context refresh PATH [--cache ABS_PATH] | checkpoint PATH --id ID [--cache ABS_PATH] | resume PATH --id ID [--cache ABS_PATH] | mcp --root PATH | orchestrate ROOT ACTION")
 }

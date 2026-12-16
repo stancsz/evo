@@ -102,6 +102,15 @@ func appendOTLP(ctx context.Context, root string, metric Metric, maxLines int) e
 		lines = append(lines, line)
 	}
 
+	return appendOTLPLines(root, lines, maxLines)
+}
+
+// appendOTLPLines appends one local OTel payload to the telemetry log with
+// bounded retention and private permissions.
+func appendOTLPLines(root string, lines [][]byte, maxLines int) error {
+	if maxLines < 3 {
+		return errors.New("telemetry retention must allow at least three signal records")
+	}
 	telemetryMu.Lock()
 	defer telemetryMu.Unlock()
 	path := filepath.Join(root, "telemetry.jsonl")

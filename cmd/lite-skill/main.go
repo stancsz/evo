@@ -84,7 +84,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(stderr, err.Error())
 		}
 		return 0
-	case "check", "route", "context", "checkpoint", "resume", "evidence", "mcp":
+	case "check", "route", "context", "checkpoint", "resume", "evidence", "mcp", "orchestrate":
 		if err := hostCommand(args, stdout, stderr, os.Stdin); err != nil {
 			return fail(stderr, err.Error())
 		}
@@ -211,6 +211,10 @@ Workflow:
   checkpoint|resume PATH --cache DIR --id ID
   evidence show PATH ID
   mcp --root PATH
+
+Orchestration (optional codex-orchestrator kernel):
+  orchestrate ROOT ACTION   route|begin|pause|resume|fail|finish|status|hook
+                                JSON on stdin, one JSON object on stdout
 
 Learning:
   sbfs recall|export --root PATH --skill ID --version V --trigger CODE
