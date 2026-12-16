@@ -653,36 +653,69 @@ func TestOrchestrateRouteAdapterNamesTheTierOnly(t *testing.T) {
 
 func TestOrchestrateRouteProjectsTokenCounts(t *testing.T) {
 	skillRoot, _ := newOrchestratorFixture(t)
-	warned := mustOrchestrate(t, skillRoot, "route", `{"kind":"routine","project_tokens":1000,"astra_tokens":10,"expected_tokens":1000}`)
-	projection, ok := warned["projection"].(map[string]any)
+	routine := mustOrchestrate(t, skillRoot, "route", `{"kind":"routine","project_tokens":400000,"astra_tokens":1000,"expected_tokens":5000}`)
+	projection, ok := routine["projection"].(map[string]any)
 	if !ok || projection["counts_complete"] != true {
-		t.Fatalf("projection: %v", warned["projection"])
+		t.Fatalf("projection: %v", routine["projection"])
 	}
-	if warning, _ := projection["warning"].(string); warning == "" {
-		t.Fatalf("an astra share at or above 1%% must warn: %v", projection)
+	if projection["astra_share_percent"] != 0.2 || projection["total_tokens"] != float64(405000) || projection["astra_tokens"] != float64(1000) {
+		t.Fatalf("routine projection: %v", projection)
+	}
+	if warning, _ := projection["warning"].(string); warning != "" {
+		t.Fatalf("a routine route must not warn: %v", projection)
 	}
 	if projection["quota_enforced"] != false {
 		t.Fatalf("the projection must not enforce a quota: %v", projection)
 	}
-	quiet := mustOrchestrate(t, skillRoot, "route", `{"kind":"routine","project_tokens":1000,"astra_tokens":5,"expected_tokens":1000}`)
-	quietProjection, _ := quiet["projection"].(map[string]any)
-	if warning, _ := quietProjection["warning"].(string); warning != "" {
-		t.Fatalf("a small astra share must not warn: %v", quietProjection)
+	frontier := mustOrchestrate(t, skillRoot, "route", `{"kind":"frontier","project_tokens":400000,"astra_tokens":1000,"expected_tokens":5000}`)
+	frontierProjection, _ := frontier["projection"].(map[string]any)
+	if frontierProjection["astra_share_percent"] != 1.5 || frontierProjection["total_tokens"] != float64(405000) || frontierProjection["astra_tokens"] != float64(6000) {
+		t.Fatalf("frontier projection: %v", frontierProjection)
 	}
-	unknown := mustOrchestrate(t, skillRoot, "route", `{"kind":"routine","project_tokens":1000}`)
-	unknownProjection, _ := unknown["projection"].(map[string]any)
-	if unknownProjection["counts_complete"] != false {
-		t.Fatalf("partial counts must be incomplete: %v", unknownProjection)
+	if warning, _ := frontierProjection["warning"].(string); warning == "" {
+		t.Fatalf("an astra share at or above 1%% must warn: %v", frontierProjection)
 	}
-	if warning, _ := unknownProjection["warning"].(string); warning == "" {
-		t.Fatalf("unknown counts must warn: %v", unknownProjection)
+	astraWorker := mustOrchestrate(t, skillRoot, "route", `{"kind":"routine","worker":"astra-breaker","project_tokens":400000,"astra_tokens":1000,"expected_tokens":5000}`)
+	workerProjection, _ := astraWorker["projection"].(map[string]any)
+	if workerProjection["astra_share_percent"] != 1.5 || workerProjection["astra_tokens"] != float64(6000) {
+		t.Fatalf("astra worker projection: %v", workerProjection)
+	}
+	both := mustOrchestrate(t, skillRoot, "route", `{"kind":"frontier","worker":"astra-breaker","project_tokens":400000,"astra_tokens":1000,"expected_tokens":5000}`)
+	bothProjection, _ := both["projection"].(map[string]any)
+	if bothProjection["astra_tokens"] != float64(6000) {
+		t.Fatalf("the increment must be counted once: %v", bothProjection)
+	}
+	partial := mustOrchestrate(t, skillRoot, "route", `{"kind":"routine","project_tokens":1000}`)
+	partialProjection, _ := partial["projection"].(map[string]any)
+	if partialProjection["counts_complete"] != false {
+		t.Fatalf("partial counts must be incomplete: %v", partialProjection)
+	}
+	if warning, _ := partialProjection["warning"].(string); warning == "" {
+		t.Fatalf("unknown counts must warn: %v", partialProjection)
+	}
+	blank := mustOrchestrate(t, skillRoot, "route", `{"kind":"frontier"}`)
+	blankProjection, ok := blank["projection"].(map[string]any)
+	if !ok || blankProjection["counts_complete"] != false {
+		t.Fatalf("an astra route without counts must be unknown: %v", blank["projection"])
+	}
+	if warning, _ := blankProjection["warning"].(string); warning == "" {
+		t.Fatalf("an astra route without counts must warn: %v", blankProjection)
+	}
+	if _, present := blankProjection["astra_tokens"]; present {
+		t.Fatalf("an unknown count must not be reported as zero: %v", blankProjection)
 	}
 	plain := mustOrchestrate(t, skillRoot, "route", `{"kind":"routine"}`)
 	if _, present := plain["projection"]; present {
 		t.Fatalf("projection should be absent without counts: %v", plain["projection"])
 	}
-	if _, err := runOrchestrate(t, skillRoot, "route", `{"kind":"routine","astra_tokens":-1}`); err == nil {
-		t.Fatal("a negative token count was accepted")
+	for _, input := range []string{
+		`{"kind":"routine","astra_tokens":-1}`,
+		`{"kind":"routine","project_tokens":100,"astra_tokens":200}`,
+		`{"kind":"routine","project_tokens":90000000000000000000}`,
+	} {
+		if _, err := runOrchestrate(t, skillRoot, "route", input); err == nil {
+			t.Fatalf("an impossible count was accepted: %s", input)
+		}
 	}
 }
 
@@ -910,9 +943,12 @@ func TestOrchestrateRouteUsesProjectTotals(t *testing.T) {
 	if warning, _ := projection["warning"].(string); warning == "" {
 		t.Fatalf("the accumulated astra share must warn: %v", projection)
 	}
-	quiet := mustOrchestrate(t, skillRoot, "route", `{"kind":"routine","project":`+orchestratorQuote(t, project)+`,"expected_tokens":100000,"astra_tokens":0}`)
+	quiet := mustOrchestrate(t, skillRoot, "route", `{"kind":"routine","project":`+orchestratorQuote(t, project)+`,"project_tokens":100000,"astra_tokens":0,"expected_tokens":100000}`)
 	quietProjection, _ := quiet["projection"].(map[string]any)
 	if warning, _ := quietProjection["warning"].(string); warning != "" {
 		t.Fatalf("a small astra share must not warn: %v", quietProjection)
+	}
+	if quietProjection["total_tokens"] != float64(200000) {
+		t.Fatalf("the ledger and the request baseline must not be summed: %v", quietProjection)
 	}
 }

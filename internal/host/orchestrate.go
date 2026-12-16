@@ -167,10 +167,10 @@ type OrchestratorRouteAdapter struct {
 // OrchestratorRouteProjection is a host supplied token projection. It warns
 // about the astra share and never enforces a quota.
 type OrchestratorRouteProjection struct {
-	ProjectTokens     int64   `json:"project_tokens"`
-	AstraTokens       int64   `json:"astra_tokens"`
-	ExpectedTokens    int64   `json:"expected_tokens"`
-	TotalTokens       int64   `json:"total_tokens"`
+	ProjectTokens     *int64  `json:"project_tokens,omitempty"`
+	AstraTokens       *int64  `json:"astra_tokens,omitempty"`
+	ExpectedTokens    int64   `json:"expected_tokens,omitempty"`
+	TotalTokens       *int64  `json:"total_tokens,omitempty"`
 	CountsComplete    bool    `json:"counts_complete"`
 	AstraSharePercent float64 `json:"astra_share_percent"`
 	Warning           string  `json:"warning,omitempty"`
@@ -386,7 +386,12 @@ func orchestrateRoute(root string, raw []byte, env OrchestratorEnv) (any, error)
 	if err != nil {
 		return nil, err
 	}
-	projection, err := orchestratorProjection(input, ledger)
+	var workerAssignment *PolicyAssignment
+	if result.Worker != nil {
+		assignment := PolicyAssignment{Model: result.Worker.Model, Effort: result.Worker.Effort}
+		workerAssignment = &assignment
+	}
+	projection, err := orchestratorProjection(input, ledger, lead, workerAssignment)
 	if err != nil {
 		return nil, err
 	}
@@ -436,60 +441,115 @@ func orchestratorAdapter(input OrchestratorInput, worker string) (*OrchestratorR
 
 // orchestratorProjection reports a host supplied token projection. It warns
 // about the astra share of the projected tokens and enforces no quota.
-func orchestratorProjection(input OrchestratorInput, ledger *OrchestratorProjectUsage) (*OrchestratorRouteProjection, error) {
-	ledgerKnown := ledger != nil && (ledger.TotalTokens > 0 || ledger.AstraTokens > 0)
-	if input.ProjectTokens == nil && input.AstraTokens == nil && input.ExpectedTokens == nil && !ledgerKnown {
-		return nil, nil
+// orchestratorMaxTokenCount keeps the arithmetic of a projection inside the
+// range of a signed 64 bit count.
+const orchestratorMaxTokenCount = 1 << 52
+
+// orchestratorProjection reports the astra share of a proposed route.
+//
+// project_tokens and astra_tokens are one historical baseline pair. When both
+// are absent the task project ledger is the baseline, and the two sources are
+// never summed. expected_tokens is the incremental cost of the proposed
+// route: it joins the denominator, and it joins the numerator exactly once
+// when the route uses astra.
+func orchestratorProjection(input OrchestratorInput, ledger *OrchestratorProjectUsage, lead PolicyAssignment, worker *PolicyAssignment) (*OrchestratorRouteProjection, error) {
+	astraRoute := lead.Model == "gpt-6.3-astra" || (worker != nil && worker.Model == "gpt-6.3-astra")
+	counts := map[string]*int64{
+		"project_tokens":  input.ProjectTokens,
+		"astra_tokens":    input.AstraTokens,
+		"expected_tokens": input.ExpectedTokens,
 	}
-	for _, count := range []*int64{input.ProjectTokens, input.AstraTokens, input.ExpectedTokens} {
-		if count != nil && *count < 0 {
-			return nil, errors.New("token counts must be nonnegative integers")
+	for name, count := range counts {
+		if count == nil {
+			continue
 		}
+		if *count < 0 {
+			return nil, fmt.Errorf("%s must be a nonnegative integer", name)
+		}
+		if *count > orchestratorMaxTokenCount {
+			return nil, fmt.Errorf("%s exceeds the supported token count", name)
+		}
+	}
+	hasPair := input.ProjectTokens != nil && input.AstraTokens != nil
+	partialPair := (input.ProjectTokens == nil) != (input.AstraTokens == nil)
+	if hasPair && *input.AstraTokens > *input.ProjectTokens {
+		return nil, errors.New("astra_tokens cannot exceed project_tokens")
+	}
+	ledgerKnown := ledger != nil && (ledger.TotalTokens > 0 || ledger.AstraTokens > 0)
+	baselineTotal := int64(0)
+	baselineAstra := int64(0)
+	baselineKnown := false
+	switch {
+	case hasPair:
+		baselineTotal = *input.ProjectTokens
+		baselineAstra = *input.AstraTokens
+		baselineKnown = true
+	case partialPair:
+		baselineKnown = false
+	case ledgerKnown:
+		if ledger.TotalTokens > orchestratorMaxTokenCount || ledger.AstraTokens > orchestratorMaxTokenCount {
+			baselineKnown = false
+		} else {
+			baselineTotal = ledger.TotalTokens
+			baselineAstra = ledger.AstraTokens
+			baselineKnown = true
+		}
+	}
+	hasData := hasPair || partialPair || ledgerKnown || input.ExpectedTokens != nil
+	if !hasData {
+		if !astraRoute {
+			return nil, nil
+		}
+		return &OrchestratorRouteProjection{Warning: "token counts are unknown; the astra share cannot be computed"}, nil
 	}
 	projection := &OrchestratorRouteProjection{}
 	if input.ProjectTokens != nil {
-		projection.ProjectTokens = *input.ProjectTokens
+		value := *input.ProjectTokens
+		projection.ProjectTokens = &value
 	}
 	if input.AstraTokens != nil {
-		projection.AstraTokens = *input.AstraTokens
+		value := *input.AstraTokens
+		projection.AstraTokens = &value
 	}
 	if input.ExpectedTokens != nil {
 		projection.ExpectedTokens = *input.ExpectedTokens
 	}
-	projectedTotal := int64(0)
-	projectedAstra := int64(0)
-	if ledgerKnown {
-		projectedTotal = ledger.TotalTokens
-		projectedAstra = ledger.AstraTokens
-		if input.ProjectTokens == nil {
-			projection.ProjectTokens = ledger.TotalTokens
-		}
+	if !hasPair && baselineKnown {
+		value := baselineTotal
+		projection.ProjectTokens = &value
 	}
+	incremental := int64(0)
 	if input.ExpectedTokens != nil {
-		projectedTotal += *input.ExpectedTokens
+		incremental = *input.ExpectedTokens
 	}
-	if input.AstraTokens != nil {
-		projectedAstra += *input.AstraTokens
+	astraIncremental := int64(0)
+	if astraRoute {
+		astraIncremental = incremental
 	}
-	astraKnown := input.AstraTokens != nil || ledgerKnown
-	totalKnown := input.ExpectedTokens != nil || ledgerKnown
-	projection.CountsComplete = astraKnown && totalKnown
-	projection.TotalTokens = projectedTotal
-	projection.AstraTokens = projectedAstra
-	if !projection.CountsComplete {
+	denominator := baselineTotal + incremental
+	numerator := baselineAstra + astraIncremental
+	complete := baselineKnown && (!astraRoute || input.ExpectedTokens != nil)
+	projection.CountsComplete = complete
+	if complete {
+		total := denominator
+		astra := numerator
+		projection.TotalTokens = &total
+		projection.AstraTokens = &astra
+	}
+	if !complete {
 		projection.Warning = "token counts are unknown; the astra share cannot be computed"
 		return projection, nil
 	}
-	if projectedTotal == 0 {
+	if denominator == 0 {
 		projection.Warning = "the projected token count is zero; the astra share is unknown"
 		return projection, nil
 	}
-	projection.AstraSharePercent = math.Round(float64(projectedAstra)*100/float64(projectedTotal)*10) / 10
-	threshold := projectedTotal / 100
-	if projectedTotal%100 != 0 {
+	projection.AstraSharePercent = math.Round(float64(numerator)*100/float64(denominator)*10) / 10
+	threshold := denominator / 100
+	if denominator%100 != 0 {
 		threshold++
 	}
-	if projectedAstra >= threshold {
+	if numerator >= threshold {
 		projection.Warning = "astra tokens are at or above 1% of the projected tokens"
 	}
 	return projection, nil
