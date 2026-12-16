@@ -4,6 +4,38 @@
 
 Teach a skill once, check what it learned, and stage the useful parts for the next executor. Lite Skill is a Go CLI that combines Markdown discovery, scoped Wiki memory, executable checks and local OpenTelemetry. The runtime requires no model, Python interpreter, or background server.
 
+## Case study · Four skills and global AGENTS.md
+
+We tested five components each on Codex and Claude Code. The entry keeps essential constraints and tells the agent how to request one procedure from the Go CLI. These [ten paired scenarios](docs/evidence/host-replay.json) compare the installed files before and after migration.
+
+| Host | Metric | Before | After | Saved |
+| --- | --- | ---: | ---: | ---: |
+| Codex | Entry prompt, 5 components | 16,150 | 1,478 | 90.85% |
+| Codex | Full replay, entry + commands + replies | 27,062 | 11,034 | 59.23% |
+| Claude Code | Entry prompt, 5 components | 16,434 | 1,478 | 91.01% |
+| Claude Code | Full replay, entry + commands + replies | 25,401 | 9,089 | 64.22% |
+
+All ten pairs are lower after the change, and every per-component entry prompt stays under 400 tokens.
+
+| Component | Codex entry, before → after | Claude Code entry, before → after |
+| --- | ---: | ---: |
+| Offload | 7,648 → 371 | 7,648 → 371 |
+| Advisor | 4,469 → 296 | 4,469 → 296 |
+| Second Brain | 2,156 → 213 | 2,440 → 213 |
+| Global AGENTS.md | 1,004 → 394 | 1,004 → 394 |
+| Next | 873 → 204 | 873 → 204 |
+| **Total** | **16,150 → 1,478** | **16,434 → 1,478** |
+
+We counted entry text with `o200k_base`, then included the scenario commands and actual local replies in the replay totals. The fixtures normalize paths and model hook and import text. Savings describe the context in these scenarios. We did not measure model charges.
+
+Run this from the repository root to check the totals for both hosts.
+
+```sh
+jq -r '.rows | group_by(.host)[] | "\(.[0].host): entry \(map(.entry_before)|add) -> \(map(.entry_after)|add), replay \(map(.replay_before)|add) -> \(map(.replay_after)|add)"' docs/evidence/host-replay.json
+```
+
+This sums the published counts. The original inputs remain private.
+
 ## Token savings
 
 With **100 unrelated sections**, Lite Skill loaded **104 tokens** at startup and used **506 tokens** for the full lookup, the same as with just one extra section.
