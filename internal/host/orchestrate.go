@@ -95,23 +95,24 @@ type OrchestratorEnv struct {
 
 // OrchestratorInput is the single JSON object accepted on stdin.
 type OrchestratorInput struct {
-	Task       string   `json:"task"`
-	Owner      string   `json:"owner"`
-	Revision   string   `json:"revision"`
-	Action     string   `json:"action"`
-	Project    string   `json:"project"`
-	Scope      []string `json:"scope"`
-	Kind       string   `json:"kind"`
-	Next       string   `json:"next"`
-	Goal       string   `json:"goal"`
-	Authorized bool     `json:"authorized"`
-	Worker     string   `json:"worker"`
-	Receipt    string   `json:"receipt"`
-	Cause      string   `json:"cause"`
-	Evidence   string   `json:"evidence"`
-	Verified   bool     `json:"verified"`
-	Changed    []string `json:"changed"`
-	Adapter    string   `json:"adapter"`
+	Task       string             `json:"task"`
+	Owner      string             `json:"owner"`
+	Revision   string             `json:"revision"`
+	Action     string             `json:"action"`
+	Project    string             `json:"project"`
+	Scope      []string           `json:"scope"`
+	Kind       string             `json:"kind"`
+	Next       string             `json:"next"`
+	Goal       string             `json:"goal"`
+	Authorized bool               `json:"authorized"`
+	Worker     string             `json:"worker"`
+	Receipt    string             `json:"receipt"`
+	Cause      string             `json:"cause"`
+	Evidence   string             `json:"evidence"`
+	Verified   bool               `json:"verified"`
+	Changed    []string           `json:"changed"`
+	Adapter    string             `json:"adapter"`
+	Usage      *OrchestratorUsage `json:"usage"`
 	// Token counts are optional host ledger values. They are projections only.
 	ProjectTokens  *int64 `json:"project_tokens"`
 	AstraTokens    *int64 `json:"astra_tokens"`
@@ -131,6 +132,30 @@ type OrchestratorRouteResult struct {
 	Note         string                       `json:"note"`
 }
 
+// OrchestratorUsage is an optional host receipt of token usage.
+type OrchestratorUsage struct {
+	TotalTokens int64 `json:"total_tokens"`
+	AstraTokens int64 `json:"astra_tokens"`
+}
+
+// OrchestratorProjectUsage is the accumulated project total under the
+// private home.
+type OrchestratorProjectUsage struct {
+	Version     int                      `json:"version"`
+	TotalTokens int64                    `json:"total_tokens"`
+	AstraTokens int64                    `json:"astra_tokens"`
+	Applied     []OrchestratorUsageEntry `json:"applied,omitempty"`
+}
+
+// OrchestratorUsageEntry records one applied usage receipt so a repeat is
+// never counted twice.
+type OrchestratorUsageEntry struct {
+	Key    string `json:"key"`
+	Task   string `json:"task"`
+	Tokens int64  `json:"tokens"`
+	Astra  int64  `json:"astra"`
+}
+
 // OrchestratorRouteAdapter names the requested adapter and the logical tier
 // it addresses. The kernel never dispatches through it.
 type OrchestratorRouteAdapter struct {
@@ -145,6 +170,7 @@ type OrchestratorRouteProjection struct {
 	ProjectTokens     int64   `json:"project_tokens"`
 	AstraTokens       int64   `json:"astra_tokens"`
 	ExpectedTokens    int64   `json:"expected_tokens"`
+	TotalTokens       int64   `json:"total_tokens"`
 	CountsComplete    bool    `json:"counts_complete"`
 	AstraSharePercent float64 `json:"astra_share_percent"`
 	Warning           string  `json:"warning,omitempty"`
@@ -160,45 +186,51 @@ type OrchestratorRouteWorker struct {
 
 // OrchestratorLifecycleResult answers one lifecycle call.
 type OrchestratorLifecycleResult struct {
-	Action               string                   `json:"action"`
-	Task                 string                   `json:"task"`
-	Status               string                   `json:"status"`
-	Revision             string                   `json:"revision,omitempty"`
-	Kind                 string                   `json:"kind,omitempty"`
-	Scope                []string                 `json:"scope,omitempty"`
-	ConsecutiveFailures  int                      `json:"consecutive_failures"`
-	TotalFailures        int                      `json:"total_failures"`
-	RequiresReassessment bool                     `json:"requires_reassessment"`
-	Ambiguous            bool                     `json:"ambiguous,omitempty"`
-	Escalation           string                   `json:"escalation"`
-	Dispatch             string                   `json:"dispatch"`
-	Verified             bool                     `json:"verified"`
-	Receipt              string                   `json:"receipt,omitempty"`
-	Evidence             string                   `json:"evidence,omitempty"`
-	Changed              []string                 `json:"changed,omitempty"`
-	LearningCandidate    string                   `json:"learning_candidate,omitempty"`
-	Events               int                      `json:"events"`
-	ReceiptID            string                   `json:"receipt_id,omitempty"`
-	Capabilities         OrchestratorCapabilities `json:"capabilities"`
-	Note                 string                   `json:"note"`
+	Action               string                    `json:"action"`
+	Task                 string                    `json:"task"`
+	Status               string                    `json:"status"`
+	Revision             string                    `json:"revision,omitempty"`
+	Kind                 string                    `json:"kind,omitempty"`
+	Scope                []string                  `json:"scope,omitempty"`
+	ConsecutiveFailures  int                       `json:"consecutive_failures"`
+	TotalFailures        int                       `json:"total_failures"`
+	RequiresReassessment bool                      `json:"requires_reassessment"`
+	Ambiguous            bool                      `json:"ambiguous,omitempty"`
+	Escalation           string                    `json:"escalation"`
+	Dispatch             string                    `json:"dispatch"`
+	Verified             bool                      `json:"verified"`
+	Receipt              string                    `json:"receipt,omitempty"`
+	Evidence             string                    `json:"evidence,omitempty"`
+	Changed              []string                  `json:"changed,omitempty"`
+	LearningCandidate    string                    `json:"learning_candidate,omitempty"`
+	ProjectUsage         *OrchestratorProjectUsage `json:"project_usage,omitempty"`
+	Events               int                       `json:"events"`
+	ReceiptID            string                    `json:"receipt_id,omitempty"`
+	Capabilities         OrchestratorCapabilities  `json:"capabilities"`
+	Note                 string                    `json:"note"`
 }
 
 // OrchestratorReceipt is a small, safe record of one event or action.
 type OrchestratorReceipt struct {
-	ID       string    `json:"id"`
-	Event    string    `json:"event"`
-	Tool     string    `json:"tool,omitempty"`
-	Decision string    `json:"decision,omitempty"`
-	Path     string    `json:"path,omitempty"`
-	Model    string    `json:"model,omitempty"`
-	At       time.Time `json:"at"`
+	ID          string    `json:"id"`
+	Event       string    `json:"event"`
+	Tool        string    `json:"tool,omitempty"`
+	Decision    string    `json:"decision,omitempty"`
+	Path        string    `json:"path,omitempty"`
+	Model       string    `json:"model,omitempty"`
+	ExitCode    int64     `json:"exit_code,omitempty"`
+	FailureCode int64     `json:"failure_code,omitempty"`
+	Agent       string    `json:"agent,omitempty"`
+	At          time.Time `json:"at"`
 }
 
 // OrchestratorHookDecision is the Codex hook-specific decision block.
 type OrchestratorHookDecision struct {
 	HookEventName            string `json:"hookEventName"`
-	PermissionDecision       string `json:"permissionDecision"`
-	PermissionDecisionReason string `json:"permissionDecisionReason"`
+	PermissionDecision       string `json:"permissionDecision,omitempty"`
+	PermissionDecisionReason string `json:"permissionDecisionReason,omitempty"`
+	Decision                 string `json:"decision,omitempty"`
+	Reason                   string `json:"reason,omitempty"`
 }
 
 // OrchestratorHookResult is the receipt returned for one Codex hook event.
@@ -211,6 +243,7 @@ type OrchestratorHookResult struct {
 	Decision     string                    `json:"decision,omitempty"`
 	Reason       string                    `json:"reason,omitempty"`
 	Receipt      *OrchestratorReceipt      `json:"receipt,omitempty"`
+	Recovery     *OrchestratorRecoveryHint `json:"recovery,omitempty"`
 	HookSpecific *OrchestratorHookDecision `json:"hookSpecificOutput,omitempty"`
 }
 
@@ -231,6 +264,12 @@ type orchestratorTask struct {
 	StateRevision        int                   `json:"state_revision"`
 	ConsecutiveFailures  int                   `json:"consecutive_failures"`
 	SameCauseFailures    int                   `json:"same_cause_failures"`
+	Authorized           bool                  `json:"authorized"`
+	StopBlocked          bool                  `json:"stop_blocked"`
+	LastExitCode         int64                 `json:"last_exit_code"`
+	LastFailureCode      int64                 `json:"last_failure_code"`
+	OutOfScopeEdits      int                   `json:"out_of_scope_edits"`
+	UsageDigest          string                `json:"usage_digest,omitempty"`
 	TotalFailures        int                   `json:"total_failures"`
 	AmbiguousFailures    int                   `json:"ambiguous_failures"`
 	LastCause            string                `json:"last_cause,omitempty"`
@@ -295,7 +334,7 @@ var orchestratorSpawnTools = map[string]bool{
 func Orchestrate(root, action string, raw []byte, env OrchestratorEnv) (any, error) {
 	switch action {
 	case "route":
-		return orchestrateRoute(root, raw)
+		return orchestrateRoute(root, raw, env)
 	case "hook":
 		return orchestrateHook(root, raw, env)
 	case "begin", "pause", "resume", "fail", "finish", "status":
@@ -305,7 +344,7 @@ func Orchestrate(root, action string, raw []byte, env OrchestratorEnv) (any, err
 	}
 }
 
-func orchestrateRoute(root string, raw []byte) (any, error) {
+func orchestrateRoute(root string, raw []byte, env OrchestratorEnv) (any, error) {
 	policy, err := loadOrchestratorPolicy(root)
 	if err != nil {
 		return nil, err
@@ -343,12 +382,34 @@ func orchestrateRoute(root string, raw []byte) (any, error) {
 		return nil, err
 	}
 	result.Adapter = adapter
-	projection, err := orchestratorProjection(input)
+	ledger, err := orchestratorProjectLedger(env, input.Project)
+	if err != nil {
+		return nil, err
+	}
+	projection, err := orchestratorProjection(input, ledger)
 	if err != nil {
 		return nil, err
 	}
 	result.Projection = projection
 	return result, nil
+}
+
+// orchestratorProjectLedger reads the accumulated project usage under the
+// private home. It never guesses a total.
+func orchestratorProjectLedger(env OrchestratorEnv, project string) (*OrchestratorProjectUsage, error) {
+	trimmed := strings.TrimSpace(project)
+	if trimmed == "" {
+		return nil, nil
+	}
+	cleaned, err := orchestratorProject(trimmed)
+	if err != nil {
+		return nil, err
+	}
+	home, err := orchestratorHome(env)
+	if err != nil {
+		return nil, err
+	}
+	return readOrchestratorUsage(home, cleaned)
 }
 
 const (
@@ -375,8 +436,9 @@ func orchestratorAdapter(input OrchestratorInput, worker string) (*OrchestratorR
 
 // orchestratorProjection reports a host supplied token projection. It warns
 // about the astra share of the projected tokens and enforces no quota.
-func orchestratorProjection(input OrchestratorInput) (*OrchestratorRouteProjection, error) {
-	if input.ProjectTokens == nil && input.AstraTokens == nil && input.ExpectedTokens == nil {
+func orchestratorProjection(input OrchestratorInput, ledger *OrchestratorProjectUsage) (*OrchestratorRouteProjection, error) {
+	ledgerKnown := ledger != nil && (ledger.TotalTokens > 0 || ledger.AstraTokens > 0)
+	if input.ProjectTokens == nil && input.AstraTokens == nil && input.ExpectedTokens == nil && !ledgerKnown {
 		return nil, nil
 	}
 	for _, count := range []*int64{input.ProjectTokens, input.AstraTokens, input.ExpectedTokens} {
@@ -394,21 +456,40 @@ func orchestratorProjection(input OrchestratorInput) (*OrchestratorRouteProjecti
 	if input.ExpectedTokens != nil {
 		projection.ExpectedTokens = *input.ExpectedTokens
 	}
-	projection.CountsComplete = input.ProjectTokens != nil && input.AstraTokens != nil && input.ExpectedTokens != nil
+	projectedTotal := int64(0)
+	projectedAstra := int64(0)
+	if ledgerKnown {
+		projectedTotal = ledger.TotalTokens
+		projectedAstra = ledger.AstraTokens
+		if input.ProjectTokens == nil {
+			projection.ProjectTokens = ledger.TotalTokens
+		}
+	}
+	if input.ExpectedTokens != nil {
+		projectedTotal += *input.ExpectedTokens
+	}
+	if input.AstraTokens != nil {
+		projectedAstra += *input.AstraTokens
+	}
+	astraKnown := input.AstraTokens != nil || ledgerKnown
+	totalKnown := input.ExpectedTokens != nil || ledgerKnown
+	projection.CountsComplete = astraKnown && totalKnown
+	projection.TotalTokens = projectedTotal
+	projection.AstraTokens = projectedAstra
 	if !projection.CountsComplete {
 		projection.Warning = "token counts are unknown; the astra share cannot be computed"
 		return projection, nil
 	}
-	if projection.ExpectedTokens == 0 {
+	if projectedTotal == 0 {
 		projection.Warning = "the projected token count is zero; the astra share is unknown"
 		return projection, nil
 	}
-	projection.AstraSharePercent = math.Round(float64(projection.AstraTokens)*100/float64(projection.ExpectedTokens)*10) / 10
-	threshold := projection.ExpectedTokens / 100
-	if projection.ExpectedTokens%100 != 0 {
+	projection.AstraSharePercent = math.Round(float64(projectedAstra)*100/float64(projectedTotal)*10) / 10
+	threshold := projectedTotal / 100
+	if projectedTotal%100 != 0 {
 		threshold++
 	}
-	if projection.AstraTokens >= threshold {
+	if projectedAstra >= threshold {
 		projection.Warning = "astra tokens are at or above 1% of the projected tokens"
 	}
 	return projection, nil
@@ -493,6 +574,7 @@ func orchestrateBegin(root string, input OrchestratorInput, env OrchestratorEnv)
 		Goal:          strings.TrimSpace(input.Goal),
 		Next:          strings.TrimSpace(input.Next),
 		Worker:        worker,
+		Authorized:    input.Authorized,
 		Status:        "active",
 		StateRevision: 1,
 		DispatchCount: 1,
@@ -629,6 +711,12 @@ func orchestrateMutate(root, action string, input OrchestratorInput, env Orchest
 			} else if !orchestratorReadOnly(*current) {
 				return errors.New("finish requires at least one changed file")
 			}
+			if input.Usage != nil {
+				if input.Usage.TotalTokens < 0 || input.Usage.AstraTokens < 0 {
+					return errors.New("usage token counts must be nonnegative integers")
+				}
+				current.UsageDigest = orchestratorDigest(fmt.Sprintf("%d|%d", input.Usage.TotalTokens, input.Usage.AstraTokens))
+			}
 			current.Status = "complete"
 			current.Verified = true
 			current.Receipt = receipt
@@ -651,6 +739,13 @@ func orchestrateMutate(root, action string, input OrchestratorInput, env Orchest
 	}
 	result := orchestratorLifecycleResult(action, state, candidate)
 	result.ReceiptID = orchestratorReceiptID()
+	if action == "finish" && state.Status == "complete" && input.Usage != nil {
+		usage, err := applyOrchestratorUsage(env, project, taskID, *input.Usage)
+		if err != nil {
+			return nil, err
+		}
+		result.ProjectUsage = usage
+	}
 	return result, nil
 }
 func orchestratorLifecycleResult(action string, state orchestratorTask, candidate string) OrchestratorLifecycleResult {
@@ -994,6 +1089,76 @@ func stageOrchestratorCandidate(env OrchestratorEnv, policy Policy, state orches
 	return filepath.Join(dir, name), nil
 }
 
+// orchestratorUsagePath is the project ledger file under the private home.
+func orchestratorUsagePath(home, project string) string {
+	sum := sha256.Sum256([]byte(project))
+	return filepath.Join(home, "orchestrator", "usage", hex.EncodeToString(sum[:8])+".json")
+}
+
+func readOrchestratorUsage(home, project string) (*OrchestratorProjectUsage, error) {
+	path := orchestratorUsagePath(home, project)
+	data, err := readRegularNoSymlink(filepath.Dir(path), filepath.Base(path), 1<<20)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var usage OrchestratorProjectUsage
+	if err := json.Unmarshal(data, &usage); err != nil {
+		return nil, fmt.Errorf("decode project usage: %w", err)
+	}
+	return &usage, nil
+}
+
+// applyOrchestratorUsage adds one host receipt to the project totals. The
+// same receipt is never counted twice.
+func applyOrchestratorUsage(env OrchestratorEnv, project, taskID string, usage OrchestratorUsage) (*OrchestratorProjectUsage, error) {
+	if usage.TotalTokens < 0 || usage.AstraTokens < 0 {
+		return nil, errors.New("usage token counts must be nonnegative integers")
+	}
+	home, err := orchestratorHome(env)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(home, "orchestrator", "usage")
+	if err := ensureDirNoSymlinks(dir); err != nil {
+		return nil, err
+	}
+	key := taskID + "|" + orchestratorDigest(fmt.Sprintf("%d|%d", usage.TotalTokens, usage.AstraTokens))
+	var result *OrchestratorProjectUsage
+	err = withOrchestratorLock(dir, "usage", func() error {
+		current, err := readOrchestratorUsage(home, project)
+		if err != nil {
+			return err
+		}
+		if current == nil {
+			current = &OrchestratorProjectUsage{Version: orchestratorTaskVersion}
+		}
+		for _, entry := range current.Applied {
+			if entry.Key == key {
+				result = current
+				return nil
+			}
+		}
+		current.TotalTokens += usage.TotalTokens
+		current.AstraTokens += usage.AstraTokens
+		current.Applied = append(current.Applied, OrchestratorUsageEntry{Key: key, Task: taskID, Tokens: usage.TotalTokens, Astra: usage.AstraTokens})
+		if len(current.Applied) > 256 {
+			current.Applied = current.Applied[len(current.Applied)-256:]
+		}
+		if err := writeJSONAtomic(dir, filepath.Base(orchestratorUsagePath(home, project)), current, true); err != nil {
+			return err
+		}
+		result = current
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
 // orchestratorDigest replaces private text with a one way digest so a staged
 // candidate keeps no readable receipt, evidence or cause.
 func orchestratorDigest(value string) string {
@@ -1158,13 +1323,30 @@ func firstNonEmpty(values ...string) string {
 
 // codexEvent is the parsed, minimal view of one Codex hook payload.
 type codexEvent struct {
-	name        string
-	session     string
-	tool        string
-	input       map[string]any
-	model       string
-	effort      string
-	fingerprint string
+	name           string
+	session        string
+	tool           string
+	input          map[string]any
+	model          string
+	effort         string
+	fingerprint    string
+	agentID        string
+	exitCode       int64
+	hasExitCode    bool
+	failureCode    int64
+	hasFailureCode bool
+	stopHookActive bool
+	explicitStop   bool
+}
+
+// OrchestratorRecoveryHint is a compact pointer to the saved checkpoint of
+// the task. It never restates the routing rules.
+type OrchestratorRecoveryHint struct {
+	Task                     string `json:"task"`
+	Status                   string `json:"status"`
+	Next                     string `json:"next,omitempty"`
+	ScopeFiles               int    `json:"scope_files"`
+	ResumeNeedsAuthorization bool   `json:"resume_needs_authorization"`
 }
 
 // orchestratorVerdict is the guard decision for one tool call.
@@ -1256,6 +1438,9 @@ func orchestrateHook(root string, raw []byte, env OrchestratorEnv) (any, error) 
 	if event.name == "PreToolUse" {
 		return orchestrateGuard(root, env, project, taskID, state, event)
 	}
+	if event.name == "Stop" {
+		return orchestrateStop(env, project, taskID, state, event)
+	}
 	return orchestrateObserve(env, project, taskID, state, event)
 }
 
@@ -1331,18 +1516,35 @@ func orchestrateObserve(env OrchestratorEnv, project, taskID string, state orche
 	tool := orchestratorNormalizeTool(event.tool)
 	relative := ""
 	inScope := false
-	if orchestratorEditTools[tool] {
-		if paths, err := orchestratorEventPaths(event.input); err == nil && len(paths) > 0 {
-			if cleaned, ok := orchestratorRelativePath(state.Project, paths[0]); ok {
+	outOfScope := false
+	if paths, err := orchestratorEventPaths(event.input); err == nil && len(paths) > 0 {
+		for _, target := range paths {
+			cleaned, ok := orchestratorRelativePath(state.Project, target)
+			if !ok {
+				outOfScope = true
+				continue
+			}
+			if relative == "" {
 				relative = cleaned
-				inScope = orchestratorScopeContains(state.Scope, cleaned)
+			}
+			if !orchestratorScopeContains(state.Scope, cleaned) {
+				outOfScope = true
+			} else {
+				inScope = true
 			}
 		}
 	}
-	receipt := OrchestratorReceipt{ID: orchestratorReceiptID(), Event: event.name, Tool: tool, Decision: "observe", Path: relative, Model: event.model, At: time.Now().UTC()}
+	agent := orchestratorAgentDigest(event.agentID)
+	receipt := OrchestratorReceipt{ID: orchestratorReceiptID(), Event: event.name, Tool: tool, Decision: "observe", Path: relative, Model: event.model, ExitCode: event.exitCode, FailureCode: event.failureCode, Agent: agent, At: time.Now().UTC()}
 	updated, err := mutateOrchestratorTask(env, project, taskID, func(current *orchestratorTask) error {
 		current.Events++
 		current.Receipts = appendOrchestratorReceipt(current.Receipts, receipt)
+		if event.hasExitCode {
+			current.LastExitCode = event.exitCode
+		}
+		if event.hasFailureCode {
+			current.LastFailureCode = event.failureCode
+		}
 		switch event.name {
 		case "SessionStart":
 			if event.session != "" {
@@ -1352,17 +1554,81 @@ func orchestrateObserve(env OrchestratorEnv, project, taskID string, state orche
 			if current.ActiveSubagents < 16 {
 				current.ActiveSubagents++
 			}
-			current.ActiveSpawns = orchestratorRecordSpawn(current.ActiveSpawns, event.model, event.effort)
+			current.ActiveSpawns = orchestratorRecordSpawn(current.ActiveSpawns, event.model, event.effort, agent)
 		case "SubagentStop":
 			if current.ActiveSubagents > 0 {
 				current.ActiveSubagents--
 			}
-			current.ActiveSpawns = orchestratorReleaseSpawn(current.ActiveSpawns, event.model, event.effort)
+			current.ActiveSpawns = orchestratorReleaseSpawn(current.ActiveSpawns, event.model, event.effort, agent)
 		case "PostToolUse":
 			if inScope {
 				current.EditsObserved++
 			}
+			if outOfScope {
+				current.OutOfScopeEdits++
+			}
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := OrchestratorHookResult{
+		Event:    event.name,
+		Active:   true,
+		Task:     taskID,
+		Session:  event.session,
+		Status:   updated.Status,
+		Decision: "observe",
+		Receipt:  &receipt,
+	}
+	if outOfScope {
+		result.Reason = "an edit outside the declared scope was observed"
+	}
+	if event.name == "SessionStart" || event.name == "PreCompact" {
+		result.Recovery = orchestratorRecoveryHint(updated)
+	}
+	return result, nil
+}
+
+// orchestrateStop blocks the stop once when the bound task still has a next
+// step. It respects an active stop hook, an explicit stop and a task that is
+// no longer active.
+func orchestrateStop(env OrchestratorEnv, project, taskID string, state orchestratorTask, event codexEvent) (any, error) {
+	observe := func(reason string) (any, error) {
+		result := OrchestratorHookResult{
+			Event:    event.name,
+			Active:   true,
+			Task:     taskID,
+			Session:  event.session,
+			Status:   state.Status,
+			Decision: "observe",
+			Reason:   reason,
+		}
+		if event.name == "PreCompact" {
+			result.Recovery = orchestratorRecoveryHint(state)
+		}
+		return result, nil
+	}
+	if !state.Authorized {
+		return observe("the task was not authorized")
+	}
+	if state.StopBlocked {
+		return observe("the stop was already blocked once")
+	}
+	if event.stopHookActive {
+		return observe("the stop hook is already active")
+	}
+	if event.explicitStop {
+		return observe("the stop was requested explicitly")
+	}
+	if strings.TrimSpace(state.Next) == "" {
+		return observe("the task has no next step")
+	}
+	reason := "task " + taskID + " still has a next step"
+	updated, err := mutateOrchestratorTask(env, project, taskID, func(current *orchestratorTask) error {
+		current.StopBlocked = true
+		current.Events++
 		return nil
 	})
 	if err != nil {
@@ -1374,9 +1640,37 @@ func orchestrateObserve(env OrchestratorEnv, project, taskID string, state orche
 		Task:     taskID,
 		Session:  event.session,
 		Status:   updated.Status,
-		Decision: "observe",
-		Receipt:  &receipt,
+		Decision: "block",
+		Reason:   reason,
+		HookSpecific: &OrchestratorHookDecision{
+			HookEventName: "Stop",
+			Decision:      "block",
+			Reason:        reason,
+		},
 	}, nil
+}
+
+// orchestratorRecoveryHint points at the saved checkpoint of the task
+// without restating any rule.
+func orchestratorRecoveryHint(state orchestratorTask) *OrchestratorRecoveryHint {
+	return &OrchestratorRecoveryHint{
+		Task:                     state.Task,
+		Status:                   state.Status,
+		Next:                     strings.TrimSpace(state.Next),
+		ScopeFiles:               len(state.Scope),
+		ResumeNeedsAuthorization: true,
+	}
+}
+
+// orchestratorAgentDigest keeps a digest of the agent identity instead of the
+// identifier itself.
+func orchestratorAgentDigest(agentID string) string {
+	trimmed := strings.TrimSpace(agentID)
+	if trimmed == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(trimmed))
+	return hex.EncodeToString(sum[:8])
 }
 
 // orchestratorGuardVerdict decides one tool call against the locked task.
@@ -1489,10 +1783,14 @@ func orchestratorSpawnKey(model, effort string) string {
 	return model + "|" + effort
 }
 
+func orchestratorSpawnEntry(model, effort, agent string) string {
+	return model + "|" + effort + "|" + agent
+}
+
 func orchestratorSpawnActive(active []string, model, effort string) bool {
 	key := orchestratorSpawnKey(model, effort)
 	for _, entry := range active {
-		if entry == key {
+		if entry == key || strings.HasPrefix(entry, key+"|") {
 			return true
 		}
 		if effort == "" && strings.HasPrefix(entry, model+"|") {
@@ -1502,26 +1800,36 @@ func orchestratorSpawnActive(active []string, model, effort string) bool {
 	return false
 }
 
-func orchestratorRecordSpawn(active []string, model, effort string) []string {
+func orchestratorRecordSpawn(active []string, model, effort, agent string) []string {
 	if model == "" {
-		return appendOrchestratorSpawn(active, "unspecified")
+		return appendOrchestratorSpawn(active, "unspecified||"+agent)
 	}
-	key := orchestratorSpawnKey(model, effort)
-	for _, entry := range active {
-		if entry == key {
+	entry := orchestratorSpawnEntry(model, effort, agent)
+	for _, current := range active {
+		if current == entry {
+			return active
+		}
+		if agent != "" && strings.HasSuffix(current, "|"+agent) {
 			return active
 		}
 	}
-	return appendOrchestratorSpawn(active, key)
+	return appendOrchestratorSpawn(active, entry)
 }
 
-func orchestratorReleaseSpawn(active []string, model, effort string) []string {
+func orchestratorReleaseSpawn(active []string, model, effort, agent string) []string {
 	if len(active) == 0 {
 		return active
 	}
+	if agent != "" {
+		for index, entry := range active {
+			if strings.HasSuffix(entry, "|"+agent) {
+				return append(active[:index], active[index+1:]...)
+			}
+		}
+	}
 	key := orchestratorSpawnKey(model, effort)
 	for index, entry := range active {
-		if entry == key {
+		if entry == key || strings.HasPrefix(entry, key+"|") {
 			return append(active[:index], active[index+1:]...)
 		}
 	}
@@ -1691,8 +1999,76 @@ func parseCodexEvent(raw []byte) (codexEvent, error) {
 			event.effort, _ = orchestratorEventField(event.input, "reasoning_effort", "reasoningEffort", "effort")
 		}
 	}
+	event.agentID, _ = orchestratorEventField(payload, "agent_id", "agentId", "subagent_id", "subagentId")
+	if event.agentID == "" && event.input != nil {
+		event.agentID, _ = orchestratorEventField(event.input, "agent_id", "agentId", "subagent_id", "subagentId")
+	}
+	nested := orchestratorNestedPayload(payload)
+	event.exitCode, event.hasExitCode = orchestratorNumericField(payload, "exit_code", "exitCode", "status_code", "statusCode", "return_code", "returnCode")
+	if !event.hasExitCode && nested != nil {
+		event.exitCode, event.hasExitCode = orchestratorNumericField(nested, "exit_code", "exitCode", "status_code", "statusCode", "return_code", "returnCode")
+	}
+	event.failureCode, event.hasFailureCode = orchestratorNumericField(payload, "failure_code", "failureCode", "error_code", "errorCode")
+	if !event.hasFailureCode && nested != nil {
+		event.failureCode, event.hasFailureCode = orchestratorNumericField(nested, "failure_code", "failureCode", "error_code", "errorCode")
+	}
+	event.stopHookActive = orchestratorBooleanField(payload, "stop_hook_active", "stopHookActive")
+	event.explicitStop = orchestratorBooleanField(payload, "explicit_stop", "explicitStop")
+	if !event.explicitStop {
+		reason, ok := orchestratorEventField(payload, "stop_reason", "stopReason", "reason")
+		if ok {
+			switch strings.ToLower(reason) {
+			case "user", "user_request", "explicit", "manual", "cancelled", "canceled":
+				event.explicitStop = true
+			}
+		}
+	}
 	event.fingerprint = orchestratorFingerprint(event)
 	return event, nil
+}
+
+// orchestratorNestedPayload returns the structured tool result of an event.
+// Raw string payloads are ignored so nothing unbounded is read.
+func orchestratorNestedPayload(payload map[string]any) map[string]any {
+	for _, key := range []string{"tool_response", "toolResponse", "tool_result", "toolResult", "result", "output"} {
+		value, ok := payload[key]
+		if !ok {
+			continue
+		}
+		if object, ok := value.(map[string]any); ok {
+			return object
+		}
+	}
+	return nil
+}
+
+// orchestratorNumericField reads a nonnegative integer field only.
+func orchestratorNumericField(payload map[string]any, names ...string) (int64, bool) {
+	for _, name := range names {
+		value, ok := payload[name]
+		if !ok {
+			continue
+		}
+		number, ok := value.(float64)
+		if !ok || number < 0 || number != math.Trunc(number) {
+			continue
+		}
+		return int64(number), true
+	}
+	return 0, false
+}
+
+func orchestratorBooleanField(payload map[string]any, names ...string) bool {
+	for _, name := range names {
+		value, ok := payload[name]
+		if !ok {
+			continue
+		}
+		if flag, ok := value.(bool); ok {
+			return flag
+		}
+	}
+	return false
 }
 
 // orchestratorFingerprint identifies one tool call so a replayed approval

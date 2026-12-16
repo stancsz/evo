@@ -758,3 +758,161 @@ func TestOrchestrateCandidateKeepsDigestsAndProposesARoute(t *testing.T) {
 		t.Fatalf("proposal status without a repeated cause: %v", plainStaged["proposal_status"])
 	}
 }
+
+func orchestrateStopTask(t *testing.T, skillRoot, project, id, next string) {
+	t.Helper()
+	base := map[string]any{
+		"task":       id,
+		"owner":      "lead",
+		"revision":   "r1",
+		"action":     "implement",
+		"project":    project,
+		"scope":      []string{"cmd/lite-skill/main.go"},
+		"kind":       "creative",
+		"next":       next,
+		"authorized": true,
+	}
+	mustOrchestrate(t, skillRoot, "begin", orchestratorJSON(t, base))
+}
+
+func TestOrchestrateStopBlocksOnlyOnce(t *testing.T) {
+	skillRoot, project := newOrchestratorFixture(t)
+	useOrchestratorHome(t)
+	orchestrateStopTask(t, skillRoot, project, "stop-task", "run the checks")
+	t.Setenv("CODEX_ORCHESTRATOR_TASK", "stop-task")
+	t.Setenv("CODEX_ORCHESTRATOR_PROJECT", project)
+	first := mustOrchestrate(t, skillRoot, "hook", `{"hook_event_name":"Stop","session_id":"s1"}`)
+	if first["decision"] != "block" {
+		t.Fatalf("the stop must be blocked: %v", first)
+	}
+	hookOutput, ok := first["hookSpecificOutput"].(map[string]any)
+	if !ok || hookOutput["decision"] != "block" || hookOutput["reason"] == "" {
+		t.Fatalf("block output: %v", first)
+	}
+	second := mustOrchestrate(t, skillRoot, "hook", `{"hook_event_name":"Stop","session_id":"s1"}`)
+	if second["decision"] != "observe" {
+		t.Fatalf("the stop must be blocked only once: %v", second)
+	}
+	orchestrateStopTask(t, skillRoot, project, "stop-active", "run the checks")
+	t.Setenv("CODEX_ORCHESTRATOR_TASK", "stop-active")
+	active := mustOrchestrate(t, skillRoot, "hook", `{"hook_event_name":"Stop","session_id":"s1","stop_hook_active":true}`)
+	if active["decision"] != "observe" {
+		t.Fatalf("an active stop hook must not block again: %v", active)
+	}
+	orchestrateStopTask(t, skillRoot, project, "stop-explicit", "run the checks")
+	t.Setenv("CODEX_ORCHESTRATOR_TASK", "stop-explicit")
+	explicit := mustOrchestrate(t, skillRoot, "hook", `{"hook_event_name":"Stop","session_id":"s1","stop_reason":"user"}`)
+	if explicit["decision"] != "observe" {
+		t.Fatalf("an explicit stop must not be blocked: %v", explicit)
+	}
+	orchestrateStopTask(t, skillRoot, project, "stop-done", "")
+	t.Setenv("CODEX_ORCHESTRATOR_TASK", "stop-done")
+	done := mustOrchestrate(t, skillRoot, "hook", `{"hook_event_name":"Stop","session_id":"s1"}`)
+	if done["decision"] != "observe" {
+		t.Fatalf("a task without a next step must not block: %v", done)
+	}
+}
+
+func TestOrchestrateRecoveryHintOnSessionStartAndPreCompact(t *testing.T) {
+	skillRoot, project := newOrchestratorFixture(t)
+	useOrchestratorHome(t)
+	orchestrateStopTask(t, skillRoot, project, "hint-task", "run the checks")
+	t.Setenv("CODEX_ORCHESTRATOR_TASK", "hint-task")
+	t.Setenv("CODEX_ORCHESTRATOR_PROJECT", project)
+	for _, event := range []string{"SessionStart", "PreCompact"} {
+		result := mustOrchestrate(t, skillRoot, "hook", `{"hook_event_name":"`+event+`","session_id":"s1"}`)
+		hint, ok := result["recovery"].(map[string]any)
+		if !ok || hint["task"] != "hint-task" || hint["next"] != "run the checks" {
+			t.Fatalf("%s recovery hint: %v", event, result["recovery"])
+		}
+		if hint["scope_files"] != float64(1) {
+			t.Fatalf("%s recovery hint scope: %v", event, hint)
+		}
+	}
+	plain := mustOrchestrate(t, skillRoot, "hook", `{"hook_event_name":"PostToolUse","session_id":"s1","tool_name":"Read","tool_input":{"file_path":"cmd/lite-skill/main.go"}}`)
+	if _, present := plain["recovery"]; present {
+		t.Fatalf("the recovery hint must not repeat: %v", plain["recovery"])
+	}
+}
+
+func TestOrchestratePostToolUseRecordsCodesAndScopeBreaches(t *testing.T) {
+	skillRoot, project := newOrchestratorFixture(t)
+	home := useOrchestratorHome(t)
+	orchestrateStopTask(t, skillRoot, project, "code-task", "run the checks")
+	t.Setenv("CODEX_ORCHESTRATOR_TASK", "code-task")
+	t.Setenv("CODEX_ORCHESTRATOR_PROJECT", project)
+	result := mustOrchestrate(t, skillRoot, "hook", `{"hook_event_name":"PostToolUse","session_id":"s1","tool_name":"Edit","tool_input":{"file_path":"docs/other.md"},"tool_response":{"exit_code":2,"failure_code":500}}`)
+	receipt, ok := result["receipt"].(map[string]any)
+	if !ok || receipt["exit_code"] != float64(2) || receipt["failure_code"] != float64(500) {
+		t.Fatalf("post tool use receipt: %v", result["receipt"])
+	}
+	if reason, _ := result["reason"].(string); reason == "" {
+		t.Fatalf("an out-of-scope edit must be reported: %v", result)
+	}
+	start := mustOrchestrate(t, skillRoot, "hook", `{"hook_event_name":"SubagentStart","session_id":"s1","agent_id":"agent-7","tool_input":{"model":"gpt-6-luna","reasoning_effort":"low"}}`)
+	agent, _ := start["receipt"].(map[string]any)["agent"].(string)
+	if agent == "" || agent == "agent-7" {
+		t.Fatalf("the agent id must be kept as a digest: %v", start["receipt"])
+	}
+	found := false
+	filepath.Walk(filepath.Join(home, "orchestrator"), func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".json") {
+			return err
+		}
+		data, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		if bytes.Contains(data, []byte("agent-7")) {
+			t.Fatalf("the raw agent id was stored: %s", path)
+		}
+		if strings.Contains(path, "code-task.json") && bytes.Contains(data, []byte(`"out_of_scope_edits": 1`)) {
+			found = true
+		}
+		return nil
+	})
+	if !found {
+		t.Fatal("the out-of-scope edit was not counted")
+	}
+}
+
+func TestOrchestrateRouteUsesProjectTotals(t *testing.T) {
+	skillRoot, project := newOrchestratorFixture(t)
+	useOrchestratorHome(t)
+	base := map[string]any{
+		"task":       "usage-task",
+		"owner":      "lead",
+		"revision":   "r1",
+		"action":     "implement",
+		"project":    project,
+		"scope":      []string{"cmd/lite-skill/main.go"},
+		"kind":       "creative",
+		"authorized": true,
+	}
+	mustOrchestrate(t, skillRoot, "begin", orchestratorJSON(t, base))
+	finish := mergeOrchestrator(base, map[string]any{
+		"verified": true,
+		"receipt":  "run-9",
+		"evidence": "verified",
+		"changed":  []string{"cmd/lite-skill/main.go"},
+		"usage":    map[string]any{"total_tokens": 1000, "astra_tokens": 50},
+	})
+	completed := mustOrchestrate(t, skillRoot, "finish", orchestratorJSON(t, finish))
+	usage, ok := completed["project_usage"].(map[string]any)
+	if !ok || usage["total_tokens"] != float64(1000) || usage["astra_tokens"] != float64(50) {
+		t.Fatalf("project usage: %v", completed["project_usage"])
+	}
+	route := mustOrchestrate(t, skillRoot, "route", `{"kind":"routine","project":`+orchestratorQuote(t, project)+`}`)
+	projection, ok := route["projection"].(map[string]any)
+	if !ok {
+		t.Fatalf("projection missing: %v", route)
+	}
+	if warning, _ := projection["warning"].(string); warning == "" {
+		t.Fatalf("the accumulated astra share must warn: %v", projection)
+	}
+	quiet := mustOrchestrate(t, skillRoot, "route", `{"kind":"routine","project":`+orchestratorQuote(t, project)+`,"expected_tokens":100000,"astra_tokens":0}`)
+	quietProjection, _ := quiet["projection"].(map[string]any)
+	if warning, _ := quietProjection["warning"].(string); warning != "" {
+		t.Fatalf("a small astra share must not warn: %v", quietProjection)
+	}
+}

@@ -178,3 +178,38 @@ func strconvQuote(value string) string {
 	data, _ := json.Marshal(value)
 	return string(data)
 }
+
+func TestOrchestratorUsageIsIdempotentPerTask(t *testing.T) {
+	root, project := newOrchestratorSkill(t, orchestratorPolicyBody, true)
+	home := t.TempDir()
+	env := OrchestratorEnv{Home: home}
+	if _, err := Orchestrate(root, "begin", orchestratorTaskInput(project), env); err != nil {
+		t.Fatal(err)
+	}
+	finish := []byte(`{"task":"kernel-task","owner":"lead","revision":"r1","action":"implement","project":` + strconvQuote(project) + `,"scope":["cmd/lite-skill/main.go"],"verified":true,"receipt":"run-1","evidence":"ok","changed":["cmd/lite-skill/main.go"],"usage":{"total_tokens":100,"astra_tokens":5}}`)
+	result, err := Orchestrate(root, "finish", finish, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lifecycle, ok := result.(OrchestratorLifecycleResult)
+	if !ok || lifecycle.ProjectUsage == nil {
+		t.Fatalf("project usage missing: %+v", result)
+	}
+	if lifecycle.ProjectUsage.TotalTokens != 100 || lifecycle.ProjectUsage.AstraTokens != 5 {
+		t.Fatalf("project usage: %+v", lifecycle.ProjectUsage)
+	}
+	repeated, err := applyOrchestratorUsage(env, project, "kernel-task", OrchestratorUsage{TotalTokens: 100, AstraTokens: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repeated.TotalTokens != 100 || repeated.AstraTokens != 5 {
+		t.Fatalf("the same receipt was counted twice: %+v", repeated)
+	}
+	other, err := applyOrchestratorUsage(env, project, "other-task", OrchestratorUsage{TotalTokens: 40, AstraTokens: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.TotalTokens != 140 || other.AstraTokens != 6 {
+		t.Fatalf("totals across tasks: %+v", other)
+	}
+}
