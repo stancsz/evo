@@ -19,7 +19,7 @@ func RecordCommand(op string, status int, started time.Time, size int64, stats *
 		return
 	}
 	switch op {
-	case "index", "ask", "show", "audit", "profile", "compile", "benchmark", "search", "check", "materialize", "init", "optimize", "workflow", "inspect", "validate", "context", "install", "evidence", "wiki", "route", "checkpoint", "resume":
+	case "index", "ask", "show", "audit", "profile", "compile", "benchmark", "search", "check", "materialize", "init", "optimize", "workflow", "inspect", "validate", "context", "install", "evidence", "wiki", "route", "checkpoint", "resume", "orchestrate":
 	default:
 		return
 	}
