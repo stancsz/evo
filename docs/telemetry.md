@@ -37,3 +37,51 @@ lite-skill sbfs recall --root sbfs-copy --skill clean-cells --version v1 --trigg
 ```
 
 The [OKF bundle](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) contains scoped Markdown and an index. The SBFS schema-1 snapshot contains backed activation records and fixed descriptions of recognized rules. Use a new output directory. Legacy recall reads an explicitly selected store in read-only mode. The bridge never registers or invokes legacy code. Use the optional compatibility script with Second Brain revision `581f746` to exercise the independent reference reader.
+
+## Automatic local telemetry
+
+The optional Codex Orchestrator kernel collects local telemetry without a daemon, an extra database or a network call. The state lives in `LITE_SKILL_HOME`, or in `os.UserConfigDir()/lite-skill/codex-orchestrator` when that variable is unset. The new actions use that home only.
+
+```sh
+lite-skill orchestrate ROOT observe     # one raw Codex hook payload on stdin
+lite-skill orchestrate ROOT reconcile   # refresh the late tail of every transcript
+lite-skill orchestrate ROOT report      # totals and per-source details
+lite-skill orchestrate ROOT learn       # inactive local learning candidates
+lite-skill orchestrate ROOT evaluate    # replay of comparable committed outcomes
+```
+
+- `observe` takes the raw hook payload on standard input, always prints `{}` on standard output and never fails the host. A malformed payload, an unknown event or a missing session is ignored.
+- `reconcile`, `report`, `learn` and `evaluate` take `{}` or `{"project":"/absolute/path"}` and answer one JSON object with `totals`, `sources` and, where they apply, `groups`, `candidates` and `evaluations`.
+- `CODEX_ORCHESTRATOR_TELEMETRY=off` switches the automatic path off: the observer reads nothing and writes nothing. The manual actions stay available and answer from the facts that are already committed.
+
+### Hook wiring
+
+The installed orchestrator points every event at the same command. The observer needs no task environment variable; it namespaces by session, project and turn.
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "lite-skill orchestrate .agents/skills/codex-orchestrator observe", "timeout": 5 }] }],
+    "SubagentStart": [{ "hooks": [{ "type": "command", "command": "lite-skill orchestrate .agents/skills/codex-orchestrator observe", "timeout": 5 }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "lite-skill orchestrate .agents/skills/codex-orchestrator observe", "timeout": 5 }] }],
+    "PostToolUse": [{ "hooks": [{ "type": "command", "command": "lite-skill orchestrate .agents/skills/codex-orchestrator observe", "timeout": 5 }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "lite-skill orchestrate .agents/skills/codex-orchestrator observe", "timeout": 5 }] }],
+    "Interrupt": [{ "hooks": [{ "type": "command", "command": "lite-skill orchestrate .agents/skills/codex-orchestrator observe", "timeout": 5 }] }]
+  }
+}
+```
+
+Only an exact initial `$codex-orchestrator` invocation activates a thread. A quoted name, a mention or a prompt that only mentions the skill later never activates anything, and a thread that was never activated is never observed. The observer never authorizes, never dispatches and never activates another thread.
+
+### Sources
+
+- The Codex transcript under `CODEX_HOME/sessions` is read incrementally. The path the host supplies is trusted only when it stays under that root and its name carries the same session. Only complete lines are consumed and a partial line is left for the next read. A prompt hook must name its `turn_id`: only that turn is bound, the reading stops at its `task_complete`, and the cumulative reading at the start of the turn is the baseline, so the earlier history is never a usage and a later turn is never counted. A turn that is still open keeps its baseline, so a later call measures the same turn.
+- The local Offload ledger is read only, through the existing `~/.codex/skill-memories/offload/telemetry.sqlite3` store. A turn is joined on the key that the ledger uses: the hashed host turn digest, hashed once more. A distinct attempt is counted once, a failure is counted once, the charges of the workers are joined by their attempt key, and the lead is never added a second time as a usage. An unknown value stays unknown instead of becoming a zero.
+- Billed amounts come from the joined charge of the ledger. Local estimates come from the local price list of the host tools, are computed from the delta of the turn and keep the version of that list. A model outside the list has no estimate, and no price is ever invented.
+- Only an independent verdict gives a verified credit. A stop event, an exit code of zero or a completed turn never proves the quality of a turn.
+- A native child is linked through the parent session and turn, the agent identifier and the transcript of the child. The child names its parent in its own transcript, and a child that does not is excluded. The delta of a child is counted once, with its reuse, and the sources stay separate: main,
+ative and offload.
+
+### Privacy
+
+The telemetry records carry allowlisted values only: an event name, a source, a model, an effort, bounded counts, durations, token counters with explicit semantics, coverage and quality flags. They never carry raw text, a prompt, code, a credential, a filesystem path, or a session, thread or turn identifier. The private state keeps the identifiers it needs to find a transcript again; the exported records and the answers of the actions never repeat them.

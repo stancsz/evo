@@ -35,6 +35,19 @@ func orchestrateCommand(args []string, output, diagnostics io.Writer, input io.R
 		Task:    os.Getenv("CODEX_ORCHESTRATOR_TASK"),
 		Project: os.Getenv("CODEX_ORCHESTRATOR_PROJECT"),
 	}
+	switch action {
+	case "observe":
+		// The observer never fails the host: the hook always sees an empty
+		// object and the telemetry never blocks a turn.
+		_ = host.OrchestrateObserve(orchestrateRoot(root, action, env), raw, env)
+		return printJSON(output, map[string]any{})
+	case "reconcile", "report", "learn", "evaluate":
+		result, err := host.OrchestrateTelemetry(action, orchestrateRoot(root, action, env), raw, env)
+		if err != nil {
+			return err
+		}
+		return printJSON(output, result)
+	}
 	result, err := host.Orchestrate(orchestrateRoot(root, action, env), action, raw, env)
 	if err != nil {
 		return err
