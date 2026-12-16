@@ -182,6 +182,14 @@ func telemetryOffloadFacts(threadID, turnID string, delta telemetryCounters, mod
 			facts.PriceVersion = prices.Version
 		}
 	}
+	// The cost is complete only when every scope of the turn carries one.
+	facts.CostComplete = facts.CostRows > 0 && facts.CostRows == facts.CostCompleteRows
+	switch {
+	case facts.BilledUSD != nil:
+		facts.CostBasis = "actual"
+	case facts.EstimatedUSD != nil:
+		facts.CostBasis = "estimated"
+	}
 	return facts
 }
 
@@ -198,9 +206,10 @@ func telemetryJoinCost(handle *sql.DB, facts *telemetryOffload, scopeKey string,
 	if actualUSD.Valid && actualSource.Valid && actualSource.String != "" {
 		facts.BilledUSD = telemetryAddUSD(facts.BilledUSD, actualUSD.Float64)
 	}
+	facts.CostRows++
 	if listComplete == 1 && listUSD.Valid {
 		facts.Coverage = "complete"
-		facts.CostComplete = true
+		facts.CostCompleteRows++
 		return
 	}
 	if lead {

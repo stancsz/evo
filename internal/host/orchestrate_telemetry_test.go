@@ -503,3 +503,105 @@ func TestTelemetryOffloadJoinUsesTheLedgerKeyAndCountsDistinctAttempts(t *testin
 		t.Fatalf("an unknown turn was joined")
 	}
 }
+
+func TestTelemetryLikeForLikeNeedsTheSameCompleteCostBasis(t *testing.T) {
+	actual := telemetryGroup{Project: "p", Kind: "main", Model: "m", CostComplete: true, CostBasis: "actual", QualityComplete: true, ScopeCount: 2, Turns: 2, Verified: 2}
+	estimated := telemetryGroup{Project: "p", Kind: "main", Model: "n", CostComplete: true, CostBasis: "estimated", PriceVersion: "v1", QualityComplete: true, ScopeCount: 2, Turns: 2, Verified: 2}
+	otherVersion := estimated
+	otherVersion.PriceVersion = "v2"
+	incomplete := actual
+	incomplete.CostComplete = false
+	unknownQuality := actual
+	unknownQuality.QualityComplete = false
+	noScope := actual
+	noScope.ScopeCount = 0
+	if !telemetryLikeForLike(actual, actual) {
+		t.Fatalf("two complete actual groups do not compare")
+	}
+	if telemetryLikeForLike(actual, estimated) {
+		t.Fatalf("an actual amount compared with an estimate")
+	}
+	if telemetryLikeForLike(estimated, otherVersion) {
+		t.Fatalf("estimates of different price lists compared")
+	}
+	if telemetryLikeForLike(actual, incomplete) {
+		t.Fatalf("an incomplete cost compared")
+	}
+	if telemetryLikeForLike(actual, unknownQuality) {
+		t.Fatalf("an unknown quality compared")
+	}
+	if telemetryLikeForLike(actual, noScope) {
+		t.Fatalf("a group without execution scopes compared")
+	}
+}
+
+func TestTelemetryAutomaticStagingIsInactiveIdempotentAndHonoursOptOut(t *testing.T) {
+	fixture := newTelemetryFixture(t)
+	fixture.writeRollout(t, fixture.threeTurnLines()...)
+	ledger := filepath.Join(fixture.codex, "skill-memories", "offload")
+	if err := os.MkdirAll(ledger, 0o700); err != nil {
+		t.Fatalf("ledger dir: %v", err)
+	}
+	handle, err := sql.Open("sqlite", filepath.Join(ledger, "telemetry.sqlite3"))
+	if err != nil {
+		t.Fatalf("ledger: %v", err)
+	}
+	defer handle.Close()
+	for _, statement := range []string{
+		`CREATE TABLE offload_leads (turn_id TEXT PRIMARY KEY, role TEXT, day TEXT, engine TEXT, cursor TEXT, usage_status TEXT, input_tokens INTEGER, cached_input_tokens INTEGER, cache_write_input_tokens INTEGER, output_tokens INTEGER, reasoning_output_tokens INTEGER, created_at TEXT, reconciled_at TEXT)`,
+		`CREATE TABLE offload_attempts (attempt_key TEXT PRIMARY KEY, role TEXT, day TEXT, turn_id TEXT, engine TEXT, mode TEXT, elapsed_ms INTEGER, exit_code INTEGER, exit_status TEXT, timeout INTEGER, usage_status TEXT, usage_basis TEXT, input_tokens INTEGER, cached_input_tokens INTEGER, cache_write_input_tokens INTEGER, output_tokens INTEGER, reasoning_output_tokens INTEGER, created_at TEXT)`,
+		`CREATE TABLE offload_costs (scope_key TEXT PRIMARY KEY, role TEXT, day TEXT, turn_id TEXT, engine TEXT, model TEXT, request_count INTEGER, list_usd REAL, list_known_usd REAL, list_complete INTEGER, actual_usd REAL, actual_source TEXT, scope TEXT, created_at TEXT)`,
+		`CREATE TABLE offload_outcomes (scope TEXT, role TEXT, verdict TEXT, label TEXT, task_key TEXT, turn_id TEXT, cohort TEXT, identity TEXT, created_at TEXT, updated_at TEXT, PRIMARY KEY (scope, role))`,
+	} {
+		if _, err := handle.Exec(statement); err != nil {
+			t.Fatalf("schema: %v", err)
+		}
+	}
+	key := telemetryOffloadKey(fixture.session, "turn-two")
+	if _, err := handle.Exec(`INSERT INTO offload_outcomes (scope, role, verdict, label, turn_id, created_at, updated_at) VALUES (?,?,?,?,?,?,?)`,
+		"scope-1", "lead", "accepted", "verified", key, "2026-12-16T00:00:00Z", "2026-12-16T00:00:00Z"); err != nil {
+		t.Fatalf("outcome: %v", err)
+	}
+	if err := OrchestrateObserve(".", fixture.promptEvent("$codex-orchestrator start", "turn-two"), fixture.env); err != nil {
+		t.Fatalf("observe: %v", err)
+	}
+	if err := OrchestrateObserve(".", fixture.hookEvent("Stop", "turn-two"), fixture.env); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	candidates := filepath.Join(fixture.home, "telemetry", "candidates")
+	entries, err := os.ReadDir(candidates)
+	if err != nil {
+		t.Fatalf("candidates: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("the staged candidates are %d, want 1", len(entries))
+	}
+	data, err := os.ReadFile(filepath.Join(candidates, entries[0].Name()))
+	if err != nil {
+		t.Fatalf("candidate: %v", err)
+	}
+	if !strings.Contains(string(data), `"status": "inactive"`) {
+		t.Fatalf("the staged candidate is not inactive")
+	}
+	// The same stop stages the same candidate once.
+	if err := OrchestrateObserve(".", fixture.hookEvent("Stop", "turn-two"), fixture.env); err != nil {
+		t.Fatalf("stop again: %v", err)
+	}
+	entries, err = os.ReadDir(candidates)
+	if err != nil {
+		t.Fatalf("candidates: %v", err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("the staged candidates are %d after a replay, want 1", len(entries))
+	}
+	// The opt-out writes nothing.
+	other := newTelemetryFixture(t)
+	other.writeRollout(t, other.threeTurnLines()...)
+	t.Setenv("CODEX_ORCHESTRATOR_TELEMETRY", "off")
+	if err := OrchestrateObserve(".", other.hookEvent("Stop", "turn-two"), other.env); err != nil {
+		t.Fatalf("stop with the opt-out: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(other.home, "telemetry", "candidates")); !os.IsNotExist(err) {
+		t.Fatalf("the opt-out wrote a candidate")
+	}
+}

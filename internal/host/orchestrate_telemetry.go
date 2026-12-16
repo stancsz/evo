@@ -19,13 +19,14 @@ import (
 )
 
 const (
-	telemetryStateVersion = 1
-	telemetryMaxSessions  = 64
-	telemetryMaxTurns     = 512
-	telemetryLockAttempts = 200
-	telemetryLockDelay    = 25 * time.Millisecond
-	telemetryStaleLock    = 30 * time.Second
-	telemetryOrchestrator = "codex-orchestrator"
+	telemetryStateVersion  = 1
+	telemetryMaxSessions   = 64
+	telemetryMaxCandidates = 64
+	telemetryMaxTurns      = 512
+	telemetryLockAttempts  = 200
+	telemetryLockDelay     = 25 * time.Millisecond
+	telemetryStaleLock     = 30 * time.Second
+	telemetryOrchestrator  = "codex-orchestrator"
 )
 
 // telemetryCounters is one reading of the token counters of a session.
@@ -150,18 +151,22 @@ type telemetrySource struct {
 
 // telemetryGroup is one comparable group of turns.
 type telemetryGroup struct {
-	Project      string   `json:"project,omitempty"`
-	Kind         string   `json:"kind,omitempty"`
-	Model        string   `json:"model"`
-	Effort       string   `json:"effort"`
-	Turns        int      `json:"turns"`
-	Verified     int      `json:"verified"`
-	Failed       int      `json:"failed"`
-	TotalTokens  *int64   `json:"total_tokens"`
-	BilledUSD    *float64 `json:"billed_usd"`
-	EstimatedUSD *float64 `json:"estimated_usd"`
-	Quality      string   `json:"quality"`
-	CostComplete bool     `json:"cost_complete"`
+	Project         string   `json:"project,omitempty"`
+	Kind            string   `json:"kind,omitempty"`
+	Model           string   `json:"model"`
+	Effort          string   `json:"effort"`
+	Turns           int      `json:"turns"`
+	Verified        int      `json:"verified"`
+	Failed          int      `json:"failed"`
+	TotalTokens     *int64   `json:"total_tokens"`
+	BilledUSD       *float64 `json:"billed_usd"`
+	EstimatedUSD    *float64 `json:"estimated_usd"`
+	Quality         string   `json:"quality"`
+	CostComplete    bool     `json:"cost_complete"`
+	CostBasis       string   `json:"cost_basis,omitempty"`
+	PriceVersion    string   `json:"price_version,omitempty"`
+	QualityComplete bool     `json:"quality_complete"`
+	ScopeCount      int      `json:"scope_count"`
 }
 
 // telemetryReport is the answer of report, reconcile, learn and evaluate.
@@ -192,15 +197,16 @@ type telemetryCandidateView struct {
 
 // telemetryEvaluationView is the replay of one candidate.
 type telemetryEvaluationView struct {
-	Index             int      `json:"index"`
-	Model             string   `json:"model"`
-	Effort            string   `json:"effort"`
-	Verdict           string   `json:"verdict"`
-	ComparableGroups  int      `json:"comparable_groups"`
-	Verified          int      `json:"verified"`
-	Failed            int      `json:"failed"`
-	VerifiedPerDollar *float64 `json:"verified_per_dollar,omitempty"`
-	Note              string   `json:"note"`
+	Index                      int      `json:"index"`
+	Model                      string   `json:"model"`
+	Effort                     string   `json:"effort"`
+	Verdict                    string   `json:"verdict"`
+	ComparableGroups           int      `json:"comparable_groups"`
+	Verified                   int      `json:"verified"`
+	Failed                     int      `json:"failed"`
+	VerifiedPerDollar          *float64 `json:"verified_per_dollar,omitempty"`
+	EstimatedVerifiedPerDollar *float64 `json:"estimated_verified_per_dollar,omitempty"`
+	Note                       string   `json:"note"`
 }
 
 // telemetryOffload is the joined view of the local Offload ledger.
@@ -213,6 +219,9 @@ type telemetryOffload struct {
 	Verified          int      `json:"verified"`
 	Resumed           int      `json:"resumed"`
 	CostComplete      bool     `json:"cost_complete"`
+	CostRows          int      `json:"cost_rows"`
+	CostCompleteRows  int      `json:"cost_complete_rows"`
+	CostBasis         string   `json:"cost_basis,omitempty"`
 	InputTokens       *int64   `json:"input_tokens,omitempty"`
 	CachedInputTokens *int64   `json:"cached_input_tokens,omitempty"`
 	OutputTokens      *int64   `json:"output_tokens,omitempty"`
@@ -483,7 +492,7 @@ func OrchestrateObserve(root string, raw []byte, env OrchestratorEnv) error {
 	}
 	dir := telemetryStateDir(home)
 	hash := telemetryProjectHash(project)
-	return withTelemetryLock(dir, hash, func() error {
+	err = withTelemetryLock(dir, hash, func() error {
 		state, err := loadTelemetryState(dir, hash)
 		if err != nil {
 			return err
@@ -541,6 +550,58 @@ func OrchestrateObserve(root string, raw []byte, env OrchestratorEnv) error {
 		telemetryWriteEventRecord(home, sess, event)
 		return nil
 	})
+	// The learning of a stopped turn runs after the lock is released, so the
+	// fresh outcome lookup never blocks and never reads recursively.
+	if err == nil && (event.Name == "Stop" || event.Name == "Interrupt") {
+		telemetryAutoStage(home, project)
+	}
+	return err
+}
+
+// telemetryAutoStage stages the verified outcomes of one project as inactive
+// candidates. It never activates a candidate, it never writes when the
+// telemetry is off, and it stages the same candidate once.
+func telemetryAutoStage(home, project string) int {
+	if !telemetryEnabled() {
+		return 0
+	}
+	dir := telemetryStateDir(home)
+	hash := telemetryProjectHash(project)
+	state, err := loadTelemetryState(dir, hash)
+	if err != nil {
+		return 0
+	}
+	staged := 0
+	for _, sess := range state.Sessions {
+		for _, turn := range sess.Turns {
+			if staged >= telemetryMaxCandidates {
+				return staged
+			}
+			if turn.TurnID == "" || sess.SessionID == "" {
+				continue
+			}
+			counters := telemetryCounters{}
+			if turn.Input != nil && turn.Cached != nil && turn.Output != nil {
+				counters = telemetryCounters{Input: *turn.Input, Cached: *turn.Cached, Output: *turn.Output, Known: true}
+			}
+			facts := telemetryOffloadFacts(sess.SessionID, turn.TurnID, counters, turn.Model)
+			if facts == nil || facts.Verified == 0 {
+				continue
+			}
+			telemetryStoreCandidate(home, telemetryCandidateView{
+				Model:        turn.Model,
+				Effort:       turn.Effort,
+				Turns:        1,
+				Verified:     facts.Verified,
+				Failed:       facts.Failures,
+				TotalTokens:  turn.Total,
+				BilledUSD:    facts.BilledUSD,
+				EstimatedUSD: facts.EstimatedUSD,
+			})
+			staged++
+		}
+	}
+	return staged
 }
 
 // telemetryBindTurn binds one turn of one session and reads its delta. The
@@ -873,6 +934,8 @@ func OrchestrateReconcile(root string, raw []byte, env OrchestratorEnv) (any, er
 			continue
 		}
 		refreshed += count
+		// The learning of a reconciled turn runs after the lock is released.
+		telemetryAutoStage(home, project)
 	}
 	report, err := OrchestrateReport(root, raw, env)
 	if err != nil {
@@ -1164,8 +1227,28 @@ func telemetryAddGroup(groups map[string]*telemetryGroup, turn *telemetryTurn, p
 	group.Turns++
 	if turn.Quality == "verified" {
 		group.Verified++
+		group.QualityComplete = true
 	} else if turn.Quality == "failed" {
 		group.Failed++
+		group.QualityComplete = true
+	} else if turn.Quality == "" || turn.Quality == "unknown" {
+		group.QualityComplete = false
+	}
+	if turn.Offload != nil {
+		group.ScopeCount += turn.Offload.Attempts + turn.Offload.Failures
+		if turn.Offload.CostComplete && turn.Offload.CostBasis != "" {
+			group.CostComplete = true
+			if group.CostBasis == "" {
+				group.CostBasis = turn.Offload.CostBasis
+			}
+			if turn.Offload.PriceVersion != "" {
+				group.PriceVersion = turn.Offload.PriceVersion
+			}
+		} else {
+			group.CostComplete = false
+		}
+	} else {
+		group.CostComplete = false
 	}
 	if turn.Total != nil {
 		group.TotalTokens = telemetryAddInt(group.TotalTokens, *turn.Total)
@@ -1396,13 +1479,32 @@ func OrchestrateEvaluate(root string, raw []byte, env OrchestratorEnv) (any, err
 					best = otherRate
 				}
 			}
+			perDollar := telemetryVerifiedPerDollar(group)
+			bestPerDollar := 0.0
+			for _, other := range groups {
+				if other.Project != group.Project || other.Kind != group.Kind {
+					continue
+				}
+				if other.Model == group.Model && other.Effort == group.Effort {
+					continue
+				}
+				if !telemetryLikeForLike(group, other) {
+					continue
+				}
+				if value := telemetryVerifiedPerDollar(other); value > bestPerDollar {
+					bestPerDollar = value
+				}
+			}
 			switch {
-			case rate > best:
-				evaluation.Verdict = "better_than_comparable"
-				evaluation.Note = "the verified rate is above every comparable group"
 			case rate < best:
 				evaluation.Verdict = "not_better_than_comparable"
 				evaluation.Note = "the verified rate is below a comparable group"
+			case rate > best && perDollar > 0 && perDollar > bestPerDollar:
+				evaluation.Verdict = "better_than_comparable"
+				evaluation.Note = "the verified rate is not lower and the verified cost per dollar improves"
+			case rate > best:
+				evaluation.Verdict = "inconclusive"
+				evaluation.Note = "the verified rate is higher but the verified cost per dollar does not improve"
 			default:
 				evaluation.Verdict = "inconclusive"
 				evaluation.Note = "the verified rate equals every comparable group"
@@ -1411,6 +1513,10 @@ func OrchestrateEvaluate(root string, raw []byte, env OrchestratorEnv) (any, err
 		if group.BilledUSD != nil && *group.BilledUSD > 0 {
 			perDollar := float64(group.Verified) / *group.BilledUSD
 			evaluation.VerifiedPerDollar = &perDollar
+		}
+		if group.EstimatedUSD != nil && *group.EstimatedUSD > 0 {
+			perDollar := float64(group.Verified) / *group.EstimatedUSD
+			evaluation.EstimatedVerifiedPerDollar = &perDollar
 		}
 		report.Evaluations = append(report.Evaluations, evaluation)
 	}
@@ -1476,8 +1582,36 @@ func telemetryWriteEventRecord(home string, sess *telemetrySession, event teleme
 
 // telemetryLikeForLike reports whether two groups carry a complete and
 // comparable cost. An incomplete amount never compares.
+// telemetryLikeForLike reports whether two groups carry the same complete
+// cost basis over the same execution scopes. An actual charge only compares
+// with an actual charge, and an estimate only with an estimate of the same
+// price list. An incomplete total or an unknown quality never compares.
 func telemetryLikeForLike(left, right telemetryGroup) bool {
-	leftCost := left.BilledUSD != nil || left.EstimatedUSD != nil
-	rightCost := right.BilledUSD != nil || right.EstimatedUSD != nil
-	return leftCost && rightCost
+	if !left.CostComplete || !right.CostComplete {
+		return false
+	}
+	if left.CostBasis == "" || left.CostBasis != right.CostBasis {
+		return false
+	}
+	if left.CostBasis == "estimated" {
+		if left.PriceVersion == "" || left.PriceVersion != right.PriceVersion {
+			return false
+		}
+	}
+	if !left.QualityComplete || !right.QualityComplete {
+		return false
+	}
+	if left.ScopeCount == 0 || right.ScopeCount == 0 {
+		return false
+	}
+	return true
+}
+
+// telemetryVerifiedPerDollar answers the verified count per dollar of the
+// billed amount of one group.
+func telemetryVerifiedPerDollar(group telemetryGroup) float64 {
+	if group.BilledUSD == nil || *group.BilledUSD <= 0 {
+		return 0
+	}
+	return float64(group.Verified) / *group.BilledUSD
 }

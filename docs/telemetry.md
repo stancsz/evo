@@ -79,8 +79,7 @@ Only an exact initial `$codex-orchestrator` invocation activates a thread. A quo
 - The local Offload ledger is read only, through the existing `~/.codex/skill-memories/offload/telemetry.sqlite3` store. A turn is joined on the key that the ledger uses: the hashed host turn digest, hashed once more. A distinct attempt is counted once, a failure is counted once, the charges of the workers are joined by their attempt key, and the lead is never added a second time as a usage. An unknown value stays unknown instead of becoming a zero.
 - Billed amounts come from the joined charge of the ledger. Local estimates come from the local price list of the host tools, are computed from the delta of the turn and keep the version of that list. A model outside the list has no estimate, and no price is ever invented.
 - Only an independent verdict gives a verified credit. A stop event, an exit code of zero or a completed turn never proves the quality of a turn.
-- A native child is linked through the parent session and turn, the agent identifier and the transcript of the child. The child names its parent in its own transcript, and a child that does not is excluded. The delta of a child is counted once, with its reuse, and the sources stay separate: main,
-ative and offload.
+- A native child is linked through the parent session and turn, the agent identifier and the transcript of the child. The child names its parent in its own transcript, and a child that does not is excluded. The delta of a child is counted once, with its reuse, and the sources stay separate: main, native and offload.
 
 ### Privacy
 
