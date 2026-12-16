@@ -214,6 +214,7 @@ Workflow:
 
 Orchestration (optional codex-orchestrator kernel):
   orchestrate ROOT ACTION   route|begin|pause|resume|fail|finish|status|hook
+                                observe|reconcile|report|learn|evaluate
                                 JSON on stdin, one JSON object on stdout
 
 Learning:
