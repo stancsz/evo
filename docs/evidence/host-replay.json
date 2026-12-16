@@ -1,0 +1,128 @@
+{
+  "schema": "lite-skill/host-replay/1",
+  "title": "Installed host skill context replay",
+  "summary": "Host-visible context for ten installed skill and host pairs, counted before and after the entry change. The same aggregate was reproduced locally twice from a private capture.",
+  "methodology": {
+    "replay": "Host-visible context is reconstructed locally from captured host transcripts.",
+    "paths": "Installed skill paths are normalized before any text is counted.",
+    "modeled_text": "Hook and import text is modeled, and command replies come from the local runtime.",
+    "counted": "Entry counts cover the entry prompt. Replay counts cover the entry, commands and replies.",
+    "tokenizer": "o200k_base",
+    "live_paid_workload": false,
+    "billing_claim": false,
+    "privacy": "Captured sessions stay private. Only allowlisted counts are published in this file."
+  },
+  "reproduce": {
+    "command": "jq -r '.rows | group_by(.host)[] | \"\\(.[0].host): entry \\(map(.entry_before)|add) -> \\(map(.entry_after)|add), replay \\(map(.replay_before)|add) -> \\(map(.replay_after)|add)\"' docs/evidence/host-replay.json",
+    "note": "Aggregates the committed subset only. It reproduces the published statistics, not the private capture and not the tokenization."
+  },
+  "rows": [
+    {
+      "component": "A",
+      "host": "claude",
+      "entry_before": 7648,
+      "entry_after": 371,
+      "replay_before": 9796,
+      "replay_after": 2053
+    },
+    {
+      "component": "A",
+      "host": "codex",
+      "entry_before": 7648,
+      "entry_after": 371,
+      "replay_before": 10185,
+      "replay_after": 2442
+    },
+    {
+      "component": "B",
+      "host": "claude",
+      "entry_before": 4469,
+      "entry_after": 296,
+      "replay_before": 6339,
+      "replay_after": 1867
+    },
+    {
+      "component": "B",
+      "host": "codex",
+      "entry_before": 4469,
+      "entry_after": 296,
+      "replay_before": 6728,
+      "replay_after": 2256
+    },
+    {
+      "component": "C",
+      "host": "claude",
+      "entry_before": 2440,
+      "entry_after": 213,
+      "replay_before": 4095,
+      "replay_after": 1509
+    },
+    {
+      "component": "C",
+      "host": "codex",
+      "entry_before": 2156,
+      "entry_after": 213,
+      "replay_before": 4204,
+      "replay_after": 1902
+    },
+    {
+      "component": "D",
+      "host": "claude",
+      "entry_before": 1004,
+      "entry_after": 394,
+      "replay_before": 2634,
+      "replay_after": 2335
+    },
+    {
+      "component": "D",
+      "host": "codex",
+      "entry_before": 1004,
+      "entry_after": 394,
+      "replay_before": 3023,
+      "replay_after": 2724
+    },
+    {
+      "component": "E",
+      "host": "claude",
+      "entry_before": 873,
+      "entry_after": 204,
+      "replay_before": 2537,
+      "replay_after": 1325
+    },
+    {
+      "component": "E",
+      "host": "codex",
+      "entry_before": 873,
+      "entry_after": 204,
+      "replay_before": 2922,
+      "replay_after": 1710
+    }
+  ],
+  "totals": [
+    {
+      "host": "claude",
+      "entry_before": 16434,
+      "entry_after": 1478,
+      "entry_saved_pct": 91.01,
+      "replay_before": 25401,
+      "replay_after": 9089,
+      "replay_saved_pct": 64.22
+    },
+    {
+      "host": "codex",
+      "entry_before": 16150,
+      "entry_after": 1478,
+      "entry_saved_pct": 90.85,
+      "replay_before": 27062,
+      "replay_after": 11034,
+      "replay_saved_pct": 59.23
+    }
+  ],
+  "checks": {
+    "pairs_total": 10,
+    "pairs_lower_after": 10,
+    "component_entry_after_limit": 400,
+    "max_component_entry_after": 394,
+    "limit_metric": "Every per-component entry prompt after the change is under this token limit."
+  }
+}
