@@ -80,6 +80,8 @@ func open(h, p string) (*sql.DB, error) {
  CREATE TABLE IF NOT EXISTS events(n INTEGER PRIMARY KEY, sid TEXT, episode TEXT, kind TEXT, at INTEGER, body TEXT, UNIQUE(sid,episode,kind,body));
  CREATE INDEX IF NOT EXISTS by_episode ON events(episode);
  CREATE TABLE IF NOT EXISTS lessons(receipt TEXT PRIMARY KEY, ref TEXT UNIQUE NOT NULL, at INTEGER NOT NULL, body BLOB NOT NULL, signal BLOB);
+ CREATE TABLE IF NOT EXISTS live_turns(episode TEXT PRIMARY KEY,origin TEXT,status TEXT,duration_ms INTEGER);
+ CREATE TRIGGER IF NOT EXISTS cleanup_live AFTER DELETE ON events WHEN OLD.kind='UserPromptSubmit' BEGIN DELETE FROM live_turns WHERE episode=OLD.episode; END;
  CREATE TABLE IF NOT EXISTS health(reason TEXT PRIMARY KEY, count INTEGER);`)
 	if e != nil {
 		db.Close()
@@ -95,11 +97,15 @@ type hook struct {
 	Call        string `json:"tool_use_id"`
 	Agent       string `json:"agent_id"`
 	Cwd, Source string
+	Origin      string
+	DurationMS  *int64 `json:"duration_ms"`
+	Status      string
 	Tool        string          `json:"tool_name"`
 	Response    json.RawMessage `json:"tool_response"`
 }
 type signal struct {
 	Tool, Call, Agent string
+	Origin            string `json:",omitempty"`
 	Exit              *int
 	OS                string
 }
@@ -133,6 +139,12 @@ func observe(h string, in io.Reader, out io.Writer) error {
 	sid := digest(p + ":" + v.Session)
 	ep := digest(sid + ":" + v.Turn)
 	a := signal{OS: runtime.GOOS}
+	if v.Origin == "codex-metadata" {
+		a.Origin = v.Origin
+		if v.Name != "SessionStart" && v.Name != "UserPromptSubmit" && v.Name != "Stop" && v.Name != "Interrupt" {
+			return errors.New("invalid metadata event")
+		}
+	}
 	if v.Call != "" {
 		a.Call = digest(sid + v.Call)
 	}
@@ -163,8 +175,24 @@ func observe(h string, in io.Reader, out io.Writer) error {
 			return e
 		}
 	}
+	if v.Origin == "codex-metadata" || v.Name == "SessionStart" || v.Name == "Stop" || v.Name == "UserPromptSubmit" || v.Name == "Interrupt" {
+		var n int
+		if e = db.QueryRow("SELECT count(*) FROM events WHERE sid=? AND kind=? AND (kind='SessionStart' OR episode=?)", sid, v.Name, ep).Scan(&n); e != nil || n > 0 {
+			return e
+		}
+	}
 	b, _ := json.Marshal(a)
 	_, e = db.Exec("INSERT OR IGNORE INTO events(sid,episode,kind,at,body) VALUES(?,?,?,?,?)", sid, ep, v.Name, time.Now().UnixMilli(), string(b))
+	if e == nil && v.Origin == "codex-metadata" && (v.Name == "Stop" || v.Name == "Interrupt") {
+		status := "completed"
+		if v.Name == "Interrupt" {
+			status = "interrupted"
+			if v.Status == "failed" {
+				status = "failed"
+			}
+		}
+		_, e = db.Exec("INSERT OR IGNORE INTO live_turns VALUES(?,?,?,?)", ep, v.Origin, status, v.DurationMS)
+	}
 	if e == nil && v.Name == "UserPromptSubmit" && v.Agent == "" {
 		return json.NewEncoder(out).Encode(map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": "UserPromptSubmit", "additionalContext": "Lite Skill episode " + ep + ". Lead only: for learning tasks use Lite Skill episodes guidance to record reviewed evidence. Never share private data or auto-approve outcomes."}})
 	}
