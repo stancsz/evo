@@ -108,3 +108,7 @@ go build ./cmd/lite-skill
 ```
 
 For optional legacy compatibility tests only, run `python -B scripts/check_sbfs.py PATH_TO_BINARY PATH_TO_SECOND_BRAIN_CHECKOUT`. See the [migration record](docs/migration.md) for the distinction between the runtime and live product migration.
+
+## Teaching and recovery
+
+Use [five teaching methods](docs/transfer.md#teaching-for-transfer) on creation, correction, blockage and review. Run `lite-skill learn simulate --suite all` offline. For a fault start with `lite-skill doctor --json`, then follow [lead recovery](docs/recovery.md) or [troubleshooting](docs/troubleshooting.md).

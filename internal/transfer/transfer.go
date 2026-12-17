@@ -19,6 +19,7 @@ import (
 type Scope struct{ Project, Skill, Version, Environment, Model, Effort string }
 type Lesson struct {
 	Method, Signals, Checks, Boundaries, Recovery, Example, Counterexample string
+	Principle                                                              *Principle `json:",omitempty"`
 }
 type Contribution struct {
 	ID, Role, Model, Receipt, Before, After, Decision, Verdict, DuplicateOf string
@@ -228,6 +229,9 @@ func apply(tx *sql.Tx, a string, r Request) (any, error) {
 	err := get(tx, key, &s)
 	save := func() (any, error) { s.Updated = time.Now().UTC(); return s, put(tx, key, s, true) }
 	if a == "distill" {
+		if r.Lesson.Principle != nil && !r.Lesson.Principle.valid() {
+			return nil, bad
+		}
 		var teacher Contribution
 		l := r.Lesson
 		if get(tx, src, &teacher) != nil || teacher.Verdict != "accepted" || teacher.DuplicateOf != "" || !complete(l.Method, l.Signals, l.Checks, l.Boundaries, l.Recovery, l.Example, l.Counterexample) {

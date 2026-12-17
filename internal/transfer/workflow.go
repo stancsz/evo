@@ -10,6 +10,10 @@ import (
 
 // Event is a host-delivered observation. The engine never starts a provider.
 type Event struct {
+	Answer                                                           *Answer     `json:",omitempty"`
+	Assessment                                                       *Assessment `json:",omitempty"`
+	Counterfactual                                                   string      `json:",omitempty"`
+	Critical                                                         bool        `json:",omitempty"`
 	Rule, Effect, Support                                            string
 	ID, Action, Session, Actor, Receipt, Evidence, Artifact, Outcome string
 	Kind, Expected, Observed, Attempted, Hint                        string
@@ -19,8 +23,10 @@ type Event struct {
 }
 type TeachBack struct {
 	Assumption, Correction, Recognition, Verification, Instruction, Applies string
+	Principle                                                               *Principle `json:",omitempty"`
 }
 type Input struct {
+	Curriculum  *Curriculum `json:",omitempty"`
 	Challenge   *Challenge
 	Comparisons []string
 	Scope
@@ -31,6 +37,9 @@ type Input struct {
 	Level                    int
 }
 type Flow struct {
+	Dimension                    string
+	Assessment                   *Assessment
+	Compared                     bool
 	Probe, Rule, Effect, Support string
 	Scope
 	Task, Run, Brief, Digest, Phase, Channel, Session, Coach string
@@ -309,6 +318,24 @@ func transact(tx *sql.Tx, a string, i Input) (any, error) {
 			return nil, e
 		}
 		f = Flow{Scope: i.Scope, Run: i.Run, Task: i.Task, Brief: i.Brief, Session: i.Event.Session, Digest: r.Digest, Channel: studentChannel(i.Model), Phase: "practicing"}
+		if c := i.Curriculum; c != nil {
+			if !c.valid() {
+				return nil, invalid
+			}
+			f.Dimension = c.Dimension
+			if i.Challenge != nil && c.Principle != nil && (i.Challenge.ExpectedRule != c.Principle.ID || i.Challenge.ExpectedEffect != decide(*c.Principle, c.Facts, true)) {
+				return nil, invalid
+			}
+			if i.Challenge != nil && (i.Challenge.leaks(c.Cases) || i.Challenge.leaks(c.Facts) || i.Challenge.leaks(c.Required)) {
+				return nil, invalid
+			}
+			if err := put(tx, k+"/curriculum", c, false); err != nil {
+				return nil, err
+			}
+		}
+		if i.Curriculum != nil && i.Curriculum.Principle != nil {
+			f.Probe = "principle"
+		}
 		if c := i.Challenge; c != nil {
 			f.Probe = c.Kind
 			var state State
@@ -347,11 +374,20 @@ func transact(tx *sql.Tx, a string, i Input) (any, error) {
 		return f, nil
 	case "generalize":
 		return f.generalization(tx, i.Comparisons)
+	case "profile", "support", "drill":
+		return profile(tx, f, a)
 	case "history":
 		return f.Events, nil
 	case "report":
 		return map[string]any{"phase": f.Phase, "hints": f.Hints, "support": f.Support, "probe": f.Probe, "assisted": f.Assisted, "student": f.Model, "route": f.Channel, "revision": f.Revision, "grade": f.Grade, "events": len(f.Events)}, nil
 	case "next":
+		if f.Dimension != "" {
+			var c Curriculum
+			if get(tx, k+"/curriculum", &c) != nil {
+				return nil, invalid
+			}
+			return educationalAction(f, s.Lesson, c), nil
+		}
 		return f.next(s.Lesson), nil
 	case "wiki":
 		return markdown(f.Skill, s.Lesson, i.Level), nil
@@ -366,6 +402,9 @@ func transact(tx *sql.Tx, a string, i Input) (any, error) {
 			return nil, e
 		}
 		return map[string]any{"from": f.Digest, "to": next.Digest, "version": f.Revision, "patch": f.Back, "status": next.Status}, nil
+	}
+	if a == "recover" {
+		return nil, invalid
 	}
 	e := i.Event
 	e.Action = a
@@ -382,7 +421,7 @@ func transact(tx *sql.Tx, a string, i Input) (any, error) {
 			return nil, invalid
 		}
 	}
-	if f.Probe != "" {
+	if f.Probe != "" && f.Probe != "principle" {
 		var c Challenge
 		if get(tx, k+"/challenge", &c) != nil {
 			return nil, invalid
@@ -405,6 +444,9 @@ func transact(tx *sql.Tx, a string, i Input) (any, error) {
 	}
 	for _, prior := range f.Events {
 		if prior.ID == e.ID {
+			if a == "compare" {
+				prior.Outcome = ""
+			}
 			if hash(prior) == hash(e) {
 				return f, nil
 			}
@@ -414,7 +456,15 @@ func transact(tx *sql.Tx, a string, i Input) (any, error) {
 			return nil, invalid
 		}
 	}
-	if err := f.transition(e); err != nil {
+	if a == "compare" {
+		e.Outcome = ""
+	}
+	if f.Dimension != "" {
+		err = education(tx, k, &f, &e)
+	} else {
+		err = f.transition(e)
+	}
+	if err != nil {
 		return nil, err
 	}
 	f.Events = append(f.Events, e)
@@ -438,7 +488,10 @@ func transact(tx *sql.Tx, a string, i Input) (any, error) {
 		add(&l.Recovery, b.Correction)
 		scope := f.Scope
 		scope.Version = f.Revision
-		if l == s.Lesson {
+		if b.Principle != nil {
+			l.Principle = b.Principle
+		}
+		if hash(l) == hash(s.Lesson) {
 			f.Revision = f.Version
 		} else {
 			if _, err := apply(tx, "distill", Request{Scope: scope, Source: Contribution{ID: source}, Lesson: l}); err != nil {

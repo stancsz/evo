@@ -63,39 +63,3 @@ func (f Flow) generalization(tx *sql.Tx, runs []string) (any, error) {
 	}
 	return results, nil
 }
-
-// A deterministic toy interpreter, not an estimate of a model's ability.
-// It must discriminate missing identifiers from legitimate falsy values.
-func transferCases(l Lesson) map[string]bool {
-	explicit := false
-	for _, line := range strings.Split(l.Method, "\n") {
-		if strings.TrimSpace(line) == "Reject only null" {
-			explicit = true
-		}
-	}
-	accepts := func(id any, zeroReserved bool) bool {
-		if id == nil {
-			return false
-		}
-		if zeroReserved && id == 0 {
-			return false
-		}
-		return explicit || id != 0 && id != ""
-	}
-	return map[string]bool{
-		"near":     accepts(0, false) && !accepts(nil, false),
-		"far":      accepts("", false) && !accepts(nil, false),
-		"contrast": !accepts(0, true) && accepts(1, true),
-	}
-}
-func contrast(old, new Lesson) (map[string]map[string]bool, error) {
-	stripped := new
-	stripped.Method = strings.ReplaceAll(new.Method, "Reject only null", "")
-	r := map[string]map[string]bool{"before": transferCases(old), "revised": transferCases(new), "ablated": transferCases(stripped)}
-	for _, kind := range []string{"near", "far", "contrast"} {
-		if !r["revised"][kind] || kind != "contrast" && (r["before"][kind] || r["ablated"][kind]) {
-			return nil, invalid
-		}
-	}
-	return r, nil
-}
