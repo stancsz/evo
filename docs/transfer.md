@@ -78,3 +78,25 @@ Ordinary observations remain lightweight. The lead selects relevant exercises at
 5. Deliberate practice. Read learn profile and drill with the run binding. Pick one weak dimension, keep other constraints fixed and retry on unseen inputs. Profiles separate models, versions and environments and use run creation order. Recommendations never dispatch. Repeat in a fresh session without hints and retain independent QA.
 
 Run `lite-skill learn simulate --suite all` for local scripted exercises and `go test ./... -count=1` for additional damage, persistence and replay tests. Offline passing shows workflow behavior only. It grants no model qualification.
+
+## Student ecosystem
+
+Astra 6.3 plans the task, sets the taste and demonstrates the method. Students learn that method, prove it on unseen variations and then work independently until Astra examines the result and gives the final grade. Astra reteaches after a failure. Luna and Terra orchestrate only; they do not perform the task themselves.
+
+The runtime keeps the evidence side of that loop:
+
+- `lite-skill active` returns the signed release for one scope. It is the only answer that makes a student eligible.
+- `lite-skill qualify` and `lite-skill regress` promote or withdraw a release after an independent signed review.
+- `lite-skill feedback` records one real attempt. Two failures suspend the release, and `lite-skill active` and `lite-skill recall` then refuse it.
+- `lite-skill capabilities` reports the audit schedule for the scope.
+
+Route new work to Astra for demonstration and then to a qualified student. Use scoped native coordination where the host permits it, give the Offload Luna tier three attempts and overflow to native Luna high. Treat a model name as a claim: accept identity only from a receipt, and never promote on a fixture.
+
+## Integration checks
+
+```sh
+go test ./internal/transfer -run TestStudentEcosystemIntegration -count=1
+python -B scripts/test_student_bridge.py
+```
+
+The first drives the real transfer handler in a private scratch store with an isolated reviewer key and covers active qualification, scope mismatch, signed feedback suspension and requalification. The second runs the adjacent Student helper against the built CLI in an isolated lab. Neither installs anything, signs real data or touches production fixtures.

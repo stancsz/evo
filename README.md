@@ -8,6 +8,30 @@
 
 Teach a skill once, check what it learned, and stage the useful parts for the next executor. Lite Skill is a Go CLI that combines Markdown discovery, scoped Wiki memory, executable checks and local OpenTelemetry. The runtime requires no model, Python interpreter, or background server.
 
+## Student — the governing model
+
+```text
+                    Stan
+                      │
+            Luna / Terra — Orchestrator
+                      │
+       ┌──────────────┼──────────────┐
+       │              │              │
+  Astra 6.3          Students      Student Memory
+  Master             Workforce     & Qualification
+       │              │              │
+  Planning           Luna         Who learned what
+  Taste              Terra        Quality history
+  Demonstration      Sol          Proven competence
+  Teaching           Specialists  Cost and efficiency
+  Final judgment     QA           Failure patterns
+       │              │              │
+       └──────────────┴──────────────┘
+                Continuous learning
+```
+
+Lite Skill holds the evidence side of this model. Astra plans, tastes and demonstrates new work; students execute independently on a signed release; Astra gives the final grade and reteaches; Luna and Terra only orchestrate. The runtime keeps signed releases in a private store and never asserts who ran a task without a receipt. See the [student ecosystem](docs/transfer.md#student-ecosystem) and its [integration checks](docs/transfer.md#integration-checks).
+
 ## Case study · Four skills and global AGENTS.md
 
 We tested five components each on Codex and Claude Code. The entry keeps essential constraints and tells the agent how to request one procedure from the Go CLI. These [ten paired scenarios](docs/evidence/host-replay.json) compare the installed files before and after migration.

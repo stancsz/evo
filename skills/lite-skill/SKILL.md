@@ -14,3 +14,5 @@ Use `lite-skill audit PATH` for authoring and `lite-skill init NEW` for a starte
 For ambiguous Lite Skill workflow selection, use the local CoRA adapter when installed. Load cora for queries and reviewed exports. Treat matches as references and preserve mandatory checks.
 
 Keep normal contributions lightweight. Load education for creation, blockage, correction or review only. For Codex learning episodes or student mode load episodes. For apprenticeship or student notes load open-book. On framework failure stop dispatch and load recovery.
+
+Student work follows the ecosystem roles: Astra plans, tastes and demonstrates the method, students execute independently on a signed release, Astra gives the final grade and reteaches, and Luna or Terra only orchestrate. Read the signed release with `lite-skill active` and never assert who ran a task without a receipt.
