@@ -4,6 +4,7 @@ import hashlib
 from contextlib import closing
 import json
 import os
+import re
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -36,7 +37,9 @@ def trial(cwd, prompt, model):
     host = Path(env.get("CODEX_HOME", Path.home() / ".codex"))
     with (host / "config.toml").open("rb") as stream:
         servers = tomllib.load(stream).get("mcp_servers", {})
-    cfg += ["mcp_servers." + json.dumps(name) + ".enabled=false" for name in servers]
+    if any(not re.fullmatch(r"[A-Za-z0-9_-]+", name) for name in servers):
+        raise ValueError("unsupported MCP configuration key")
+    cfg += ["mcp_servers." + name + ".enabled=false" for name in servers]
     args = [
         cli,
         "exec",
