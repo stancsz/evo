@@ -55,3 +55,10 @@ Use active with Project, Skill, Environment, Model and Effort. It returns the mo
 
 Build with Go and run the focused tests with GOPROXY=off and dependencies already cached. Run `go test ./internal/transfer -count=1` and `python -B -m unittest discover -s scripts -p test_teaching_hooks.py`. The host bridge uses command data only. Preview `python scripts/teaching_hooks.py --exe ABSOLUTE_EXE --backup NEW_BACKUP`, then use --apply. Preserve existing skill files and policy hashes. To revert, restore saved binaries and original instructions, and remove only the matching transfer-observe entries if other hooks have changed. Keep the private database for recovery.
 
+## Generalization probes
+
+Use three new practice runs with distinct briefs and sessions on one revision. The trusted host includes a Challenge with Kind (near, far or contrast), a private random Marker of at least 16 characters placed in hidden reference material, and ExpectedRule and ExpectedEffect identifiers. Mix the order and send only the public next payload to the student. A marker leak in the packet blocks preparation. A marker in returned events cancels the trial. This detects literal leaks only. Keep OS isolation and independent review.
+
+When next requests choose, use learn choose with student Rule and Evidence before submit. Supply Effect with the submission. The reviewer checks artifact evidence and reports the verdict. A passing review requires both identifiers to match the host's sealed expectations. Use learn generalize with Comparisons containing the three run IDs to collect unassisted results. This does not promote a release.
+
+Tag coaching events with Support set to direction, diagnosis, demonstration or solution. Omitted labels are unspecified. Any help disqualifies an independent result. The simulate comparison interprets one specific null-handling instruction in a toy rule engine. It checks a zero identifier, an empty-string identifier and a counterexample where zero is reserved, then removes the instruction. It measures fixture behavior only.

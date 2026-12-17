@@ -159,6 +159,10 @@ func replay(d string, reopen bool) (any, error) {
 		return nil, invalid
 	}
 	tx.Rollback()
+	comparisons, e := contrast(i.Lesson, s.Lesson)
+	if e != nil {
+		return nil, e
+	}
 	i.Digest = s.Digest
 	if _, e = step(db, "practice", i); e != nil {
 		return nil, e
@@ -199,5 +203,5 @@ func replay(d string, reopen bool) (any, error) {
 	if e = tx.Commit(); e != nil {
 		return nil, e
 	}
-	return map[string]any{"mode": "mock", "timeline": trace, "revision": f.Revision, "assisted": f.Assisted, "fresh_grade": second.Grade, "lesson": s.Lesson, "mock_active": chosen == s.Digest, "mock_requests": calls, "production_qualified": false, "provider_calls": 0}, nil
+	return map[string]any{"mode": "mock", "timeline": trace, "revision": f.Revision, "assisted": f.Assisted, "fresh_grade": second.Grade, "lesson": s.Lesson, "mock_active": chosen == s.Digest, "comparisons": comparisons, "mock_requests": calls, "production_qualified": false, "provider_calls": 0}, nil
 }

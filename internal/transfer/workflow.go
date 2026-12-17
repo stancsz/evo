@@ -10,6 +10,7 @@ import (
 
 // Event is a host-delivered observation. The engine never starts a provider.
 type Event struct {
+	Rule, Effect, Support                                            string
 	ID, Action, Session, Actor, Receipt, Evidence, Artifact, Outcome string
 	Kind, Expected, Observed, Attempted, Hint                        string
 	CanVerify                                                        bool
@@ -20,6 +21,8 @@ type TeachBack struct {
 	Assumption, Correction, Recognition, Verification, Instruction, Applies string
 }
 type Input struct {
+	Challenge   *Challenge
+	Comparisons []string
 	Scope
 	Task, Run, Brief, Digest string
 	Source                   Contribution
@@ -28,6 +31,7 @@ type Input struct {
 	Level                    int
 }
 type Flow struct {
+	Probe, Rule, Effect, Support string
 	Scope
 	Task, Run, Brief, Digest, Phase, Channel, Session, Coach string
 	Assisted                                                 bool
@@ -63,6 +67,9 @@ func (f Flow) next(l Lesson) Action {
 	case "practicing", "resuming", "teach-back":
 		a.Adapter = f.Channel
 		a.Operation = f.Phase
+		if f.Phase == "practicing" && f.Probe != "" && f.Rule == "" {
+			a.Operation = "choose"
+		}
 		a.Model = f.Model
 		if f.Phase == "practicing" && len(f.Events) == 0 {
 			a.Payload = map[string]any{"run": f.Run, "brief": f.Brief, "lesson": l}
@@ -95,7 +102,7 @@ func (f Flow) next(l Lesson) Action {
 		a.Adapter = "native"
 		a.Model = astra
 		a.Operation = f.Phase
-		a.Payload = map[string]any{"artifact": f.Artifact, "checks": l.Checks, "evidence": f.Evidence, "teach_back": f.Back}
+		a.Payload = map[string]any{"rule": f.Rule, "effect": f.Effect, "artifact": f.Artifact, "checks": l.Checks, "evidence": f.Evidence, "teach_back": f.Back}
 	case "held":
 		a.Operation = "reconcile"
 	case "revise":
@@ -173,10 +180,16 @@ func (f *Flow) transition(e Event) error {
 		}
 		f.Block = e
 		f.Phase = "awaiting-help"
+	case "choose":
+		if !student || f.Probe == "" || f.Rule != "" || f.Phase != "practicing" || !complete(e.Rule, e.Evidence) {
+			return invalid
+		}
+		f.Rule = e.Rule
 	case "respond":
 		if f.Phase != "awaiting-help" || e.Actor != f.Coach || !complete(e.Hint, e.Receipt) || len(e.Hint) > 1024 || f.Coach == "lead" {
 			return invalid
 		}
+		f.Support = e.Support
 		f.LastHint = e.Hint
 		f.Hints++
 		f.Assisted = true
@@ -190,6 +203,10 @@ func (f *Flow) transition(e Event) error {
 		if !student || f.Phase != "practicing" || !complete(e.Artifact, e.Evidence) {
 			return invalid
 		}
+		if f.Probe != "" && (f.Rule == "" || e.Effect == "") {
+			return invalid
+		}
+		f.Effect = e.Effect
 		f.Artifact = e.Artifact
 		f.Evidence = e.Evidence
 		f.Phase = "review"
@@ -240,8 +257,11 @@ func (f *Flow) transition(e Event) error {
 }
 func (f *Flow) correct(e Event) {
 	f.Assisted = true
+	f.Support = e.Support
 	f.LastHint = e.Hint
 	f.Grade = ""
+	f.Rule = ""
+	f.Effect = ""
 	f.Back = nil
 	f.Hints++
 	f.Phase = "resuming"
@@ -289,6 +309,16 @@ func transact(tx *sql.Tx, a string, i Input) (any, error) {
 			return nil, e
 		}
 		f = Flow{Scope: i.Scope, Run: i.Run, Task: i.Task, Brief: i.Brief, Session: i.Event.Session, Digest: r.Digest, Channel: studentChannel(i.Model), Phase: "practicing"}
+		if c := i.Challenge; c != nil {
+			f.Probe = c.Kind
+			var state State
+			if !c.valid() || get(tx, prefix+"state/"+hash(f.Scope), &state) != nil || c.leaks(f.next(state.Lesson)) {
+				return nil, invalid
+			}
+			if err := put(tx, k+"/challenge", c, false); err != nil {
+				return nil, err
+			}
+		}
 		if e := put(tx, prefix+"practice/"+hash(f.Run), Practice{Student: f.Model, Session: f.Session}, false); e != nil {
 			return nil, e
 		}
@@ -315,10 +345,12 @@ func transact(tx *sql.Tx, a string, i Input) (any, error) {
 	case "status":
 		f.Events = nil
 		return f, nil
+	case "generalize":
+		return f.generalization(tx, i.Comparisons)
 	case "history":
 		return f.Events, nil
 	case "report":
-		return map[string]any{"phase": f.Phase, "hints": f.Hints, "assisted": f.Assisted, "student": f.Model, "route": f.Channel, "revision": f.Revision, "grade": f.Grade, "events": len(f.Events)}, nil
+		return map[string]any{"phase": f.Phase, "hints": f.Hints, "support": f.Support, "probe": f.Probe, "assisted": f.Assisted, "student": f.Model, "route": f.Channel, "revision": f.Revision, "grade": f.Grade, "events": len(f.Events)}, nil
 	case "next":
 		return f.next(s.Lesson), nil
 	case "wiki":
@@ -337,6 +369,37 @@ func transact(tx *sql.Tx, a string, i Input) (any, error) {
 	}
 	e := i.Event
 	e.Action = a
+	if a == "respond" || ((a == "review" || a == "review-back") && e.Outcome == "fail") {
+		if e.Support == "" {
+			e.Support = "unspecified"
+		}
+		switch e.Support {
+		case "direction", "diagnosis", "demonstration", "solution", "unspecified":
+		default:
+			return nil, invalid
+		}
+		if f.Coach == "advisor" && a == "respond" && e.Support != "direction" && e.Support != "unspecified" {
+			return nil, invalid
+		}
+	}
+	if f.Probe != "" {
+		var c Challenge
+		if get(tx, k+"/challenge", &c) != nil {
+			return nil, invalid
+		}
+		if c.leaks(e) {
+			f.Phase = "cancelled"
+			f.Assisted = true
+			f.Grade = "leak"
+			if err := put(tx, prefix+"practice/"+hash(f.Run), Practice{Student: f.Model, Session: f.Session, Assisted: true, Grade: "leak"}, true); err != nil {
+				return nil, err
+			}
+			return f, put(tx, k, f, true)
+		}
+		if a == "review" && e.Outcome == "pass" && (f.Rule != c.ExpectedRule || f.Effect != c.ExpectedEffect) {
+			return nil, invalid
+		}
+	}
 	if a == "revise" && e.NextVersion == "" && f.Back != nil {
 		e.NextVersion = f.Version + "-" + hash(f.Back)[:8]
 	}
