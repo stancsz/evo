@@ -79,6 +79,10 @@ The first command checks the declared files and returns one named passage. The n
 | Materializer | Can a candidate handle fresh inputs without the original wiki? | `materialize`, `run --skill-dir NEW --cases FILE` |
 | Telemetry | How often did checks pass with and without recall? | `telemetry report` |
 
+## Teacher and student practice
+
+Run `lite-skill learn simulate` to replay a local coaching session, revise the lesson and start a fresh student without a model. See [host requests, offline tests and signed promotion](docs/transfer.md).
+
 ## Try the learning loop
 
 In [clean-cells](examples/learning/SKILL.md), copied table cells may contain tabs, repeated spaces or line breaks. A strong author provides [one rule](examples/learning/lesson.md) and [tests](examples/learning/checks.json). After two verified reuses, the runtime stages an inactive candidate with source and lesson hashes, run IDs and regression cases. The new executor can apply the rule directly to stdin, including when the original memory store is unavailable.

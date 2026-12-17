@@ -12,6 +12,7 @@ import (
 	"github.com/stancsz/lite-skill/internal/audit"
 	"github.com/stancsz/lite-skill/internal/learning"
 	"github.com/stancsz/lite-skill/internal/search"
+	"github.com/stancsz/lite-skill/internal/transfer"
 )
 
 type profileResult struct {
@@ -49,7 +50,7 @@ func main() {
 	started := time.Now()
 	output := &countedOutput{Writer: os.Stdout}
 	code := run(os.Args[1:], output, os.Stderr)
-	if len(os.Args) > 1 {
+	if len(os.Args) > 1 && os.Args[1] != "learn" && os.Args[1] != "transfer-observe" {
 		size := output.size
 		if size == 0 {
 			size = -1
@@ -79,6 +80,33 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	switch args[0] {
+	case "learn", "teach", "practice":
+		a := args[0]
+		if a == "learn" {
+			if len(args) != 2 {
+				return fail(stderr, "usage: lite-skill learn ACTION")
+			}
+			a = args[1]
+		} else if len(args) != 1 {
+			return fail(stderr, "expected JSON stdin")
+		}
+		if err := transfer.Workflow(a, os.Stdin, stdout); err != nil {
+			return fail(stderr, err.Error())
+		}
+		return 0
+	case "transfer-observe":
+		if err := transfer.Observe(os.Stdin, stdout); err != nil {
+			return fail(stderr, err.Error())
+		}
+		return 0
+	case "active", "grade", "stuck", "hint", "share", "shared", "dismiss", "capture", "inbox", "distill", "reproduce", "evaluate", "qualify", "capabilities", "recall", "feedback", "regress", "suspend":
+		if len(args) != 1 {
+			return fail(stderr, "transfer actions read one JSON request on stdin")
+		}
+		if err := transfer.Command(args[0], os.Stdin, stdout); err != nil {
+			return fail(stderr, err.Error())
+		}
+		return 0
 	case "ask", "show", "index":
 		if err := retrievalCommand(args, stdout); err != nil {
 			return fail(stderr, err.Error())
@@ -213,6 +241,8 @@ Workflow:
   mcp --root PATH
 
 Orchestration (optional codex-orchestrator kernel):
+  teach | practice | learn ACTION   JSON stdin, learn simulate needs no input
+  active|grade|stuck|hint|share|shared|dismiss|capture|inbox|distill|reproduce|evaluate|qualify|capabilities|recall|feedback|regress|suspend  JSON stdin (docs/transfer.md)
   orchestrate ROOT ACTION   route|begin|pause|resume|fail|finish|status|hook
                                 observe|reconcile|report|learn|evaluate
                                 JSON on stdin, one JSON object on stdout
