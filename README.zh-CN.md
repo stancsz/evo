@@ -1,5 +1,7 @@
 # Lite Skill - AI Agent Skill Runtime
 
+[本地 CoRA 技能路由与训练数据导出](docs/cora.md)
+
 [持续学习、学生模式与本地训练数据导出](docs/episodes.md)
 
 [English](README.md) · [中文作者指南](docs/author.zh-CN.md) · [完整练习](docs/author.md) · [本地遥测](docs/telemetry.md)

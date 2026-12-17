@@ -18,6 +18,9 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 	if len(args) < 2 {
 		return usage
 	}
+	if args[0] == "cora" && args[1] != "export" {
+		return coraRuntime(args, in, out)
+	}
 	h, e := home()
 	if e != nil {
 		return e
@@ -54,6 +57,11 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 	defer db.Close()
 	enc := json.NewEncoder(out)
 	switch op {
+	case "cora export":
+		if len(args) != 3 {
+			return coraUsage
+		}
+		return exportCoRA(db, args[2], in, out)
 	case "collect status", "collect report", "collect doctor":
 		counts := map[string]int{}
 		rows, e := db.Query("SELECT kind,count(*) FROM events GROUP BY kind UNION ALL SELECT reason,count FROM health")
