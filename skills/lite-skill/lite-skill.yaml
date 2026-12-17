@@ -7,12 +7,12 @@ preflight:
     required_files:
         - SKILL.md
     sha256:
-        SKILL.md: 4056a45bc3e6941c1e82b3ef2c9b1494549c93f9d38a1d46e2da72b4945932db
+        SKILL.md: 6abd5ef2a3a9393354c005310c8d97ec1cb21758b746ec9ed597f253db79e614
 completion:
     required_files:
         - guide.md
     sha256:
-        guide.md: fd300efe72b88b4bfaa3eb01258c2c2defebbc0e8a50b4a8a0825b57814ef491
+        guide.md: 7d50921876122971f64048b8540866b9f77837ba04b593066f5481d685b361fc
 evidence:
     - id: author
       path: guide.md
@@ -26,3 +26,7 @@ evidence:
       path: guide.md
       start_line: 7
       end_line: 8
+    - id: teaching
+      path: guide.md
+      start_line: 10
+      end_line: 11
