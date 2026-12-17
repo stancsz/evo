@@ -103,7 +103,7 @@ type signal struct {
 	OS                string
 }
 
-func observe(h string, in io.Reader) error {
+func observe(h string, in io.Reader, out io.Writer) error {
 	if !enabled(h) {
 		return nil
 	}
@@ -164,5 +164,38 @@ func observe(h string, in io.Reader) error {
 	}
 	b, _ := json.Marshal(a)
 	_, e = db.Exec("INSERT OR IGNORE INTO events(sid,episode,kind,at,body) VALUES(?,?,?,?,?)", sid, ep, v.Name, time.Now().UnixMilli(), string(b))
+	if e == nil && v.Name == "UserPromptSubmit" && v.Agent == "" {
+		return json.NewEncoder(out).Encode(map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": "UserPromptSubmit", "additionalContext": "Lite Skill episode " + ep + ". Lead only: for learning tasks use Lite Skill episodes guidance to record reviewed evidence. Never share private data or auto-approve outcomes."}})
+	}
 	return e
+}
+
+type Observation struct {
+	Kind      string
+	ElapsedMS int64
+	Signal    signal
+}
+
+func observations(tx *sql.Tx, id string) ([]Observation, error) {
+	rows, e := tx.Query("SELECT kind,at,body FROM events WHERE episode=? AND kind!='lead' ORDER BY n", id)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	var result []Observation
+	var start int64
+	for rows.Next() {
+		var v Observation
+		var at int64
+		var raw string
+		if rows.Scan(&v.Kind, &at, &raw) != nil || json.Unmarshal([]byte(raw), &v.Signal) != nil {
+			return nil, bad
+		}
+		if start == 0 {
+			start = at
+		}
+		v.ElapsedMS = at - start
+		result = append(result, v)
+	}
+	return result, rows.Err()
 }

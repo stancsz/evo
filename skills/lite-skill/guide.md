@@ -18,3 +18,6 @@ Stop dispatch. Run lite-skill doctor --json and recovery preview ID. Never retry
 
 # Open book
 Use learn materials for the entire local teacher pack including examples, source, visuals, corrections and decisions. Have the student curate versioned Skill, Wiki and project Brain entries and record notes with retention decisions. Rehearse up to three times including a blank rebuild. Require independent mastery evidence. Freeze notes before a different task. In fresh sessions allow both arms the same book plus teacher Q&A, B also gets student notes. Record consult, exam and impact. Never qualify from this pilot. See docs/open-book.md.
+
+# Episodes
+Use collect doctor and student status EPISODE in the matching project. Lead only, pipe reviewed sanitized contributions into student record, see docs/episodes.md. Keep students away from the ledger. Record independent successes too. After two failures with the same cause or explicit correction, route one short hint via Advisor, retry in the same session, then request an Astra 6.3 demonstration if needed. Check independently, require teach-back and a fresh unaided variation. Never self-approve or auto-activate. Export locally only on request.

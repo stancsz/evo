@@ -1,5 +1,7 @@
 # Lite Skill - AI Agent Skill Runtime
 
+[Continuous learning and local episode exports](docs/episodes.md)
+
 **Big skills. Tiny context.** [中文](README.zh-CN.md) · [Author guide](docs/author.md) · [Host integration](docs/host.md) · [Telemetry](docs/telemetry.md)
 
 Teach a skill once, check what it learned, and stage the useful parts for the next executor. Lite Skill is a Go CLI that combines Markdown discovery, scoped Wiki memory, executable checks and local OpenTelemetry. The runtime requires no model, Python interpreter, or background server.

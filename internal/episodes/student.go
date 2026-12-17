@@ -12,6 +12,9 @@ import (
 
 // Record is a bounded, reviewed contribution from the lead, never hook content.
 type Record struct {
+	Independent                                                                         bool
+	Variation                                                                           string
+	Language, Version, Difficulty, Acceptance, FailureClass, Retrieval, Role            string
 	Episode, ID, Kind, Family, Model, Effort, Receipt                                   string
 	Task, Constraints, Environment, Skill, Method, Cause, Correction                    string
 	Hint, Example, Diff, Explanation, Boundary, Counterexample, Check, Evidence         string
@@ -28,7 +31,7 @@ func (r Record) valid() bool {
 	if !r.Reviewed || !hexID.MatchString(r.Episode) || !identifier.MatchString(r.ID) || !identifier.MatchString(r.Family) || !hexID.MatchString(r.Receipt) {
 		return false
 	}
-	for _, s := range []string{r.Model, r.Effort, r.Task, r.Constraints, r.Environment, r.Skill, r.Method, r.Cause, r.Correction, r.Hint, r.Example, r.Diff, r.Explanation, r.Boundary, r.Counterexample, r.Check, r.Evidence} {
+	for _, s := range []string{r.Language, r.Version, r.Difficulty, r.Acceptance, r.FailureClass, r.Retrieval, r.Role, r.Variation, r.Model, r.Effort, r.Task, r.Constraints, r.Environment, r.Skill, r.Method, r.Cause, r.Correction, r.Hint, r.Example, r.Diff, r.Explanation, r.Boundary, r.Counterexample, r.Check, r.Evidence} {
 		if len(s) > 2048 || unsafe.MatchString(strings.ReplaceAll(s, "\n", " ")) {
 			return false
 		}
@@ -38,7 +41,7 @@ func (r Record) valid() bool {
 			return false
 		}
 	}
-	if r.Model == "" || r.Model == "unknown" {
+	if unsafe.MatchString(r.Family+" "+r.ID+" "+r.Cause) || r.Model == "" || r.Model == "unknown" {
 		return false
 	}
 	switch r.Kind {
@@ -55,7 +58,7 @@ func (r Record) valid() bool {
 	case "teach-back":
 		return r.Explanation != "" && r.Example != ""
 	case "verified", "teacher-pass", "teacher-fail", "transfer-pass", "transfer-fail", "regression":
-		return r.Check != "" && r.Evidence != ""
+		return r.Independent && r.Check != "" && r.Evidence != "" && (!strings.HasPrefix(r.Kind, "transfer-") || r.Variation != "")
 	case "retrieval", "feedback":
 		return r.Skill != "" && r.Evidence != ""
 	}
@@ -70,7 +73,12 @@ type State struct {
 
 func replay(rs []Record) (State, error) {
 	s := State{Next: "attempt", Failures: map[string]int{}}
+	receipts := map[string]bool{}
 	for _, r := range rs {
+		if receipts[r.Receipt] {
+			return s, bad
+		}
+		receipts[r.Receipt] = true
 		if !r.valid() {
 			return s, bad
 		}
@@ -91,6 +99,14 @@ func replay(rs []Record) (State, error) {
 			s.Student = r.Model
 			s.Next = "check"
 		case "failure", "correction":
+			if r.Kind == "correction" && s.Next == "done" {
+				s.Next = "request-hint"
+				s.Outcome = ""
+				s.Assisted = false
+				s.Hinted = false
+				s.Demonstrated = false
+				continue
+			}
 			if s.Next != "check" && !(r.Kind == "correction" && s.Next == "retry") {
 				return s, bad
 			}
@@ -145,7 +161,7 @@ func replay(rs []Record) (State, error) {
 				s.Next = "fresh-variation"
 			}
 		case "transfer-pass", "transfer-fail":
-			if s.Next != "fresh-variation" {
+			if s.Next != "fresh-variation" || r.Model != s.Student || strings.EqualFold(strings.TrimSpace(r.Variation), strings.TrimSpace(rs[0].Task)) {
 				return s, bad
 			}
 			s.Outcome = r.Kind

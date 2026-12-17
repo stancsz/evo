@@ -24,7 +24,7 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 	}
 	op := strings.Join(args[:2], " ")
 	if op == "collect observe" {
-		if e := observe(h, in); e != nil {
+		if e := observe(h, in, out); e != nil {
 			return errors.New("episode observation rejected")
 		}
 		return nil
@@ -137,6 +137,7 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 }
 
 type sample struct {
+	Timeline                 []Observation
 	Version                  int
 	Episode, Family, Outcome string
 	Events                   []Record
@@ -175,7 +176,7 @@ func dataset(db *sql.DB, p, dest string, enc *json.Encoder) error {
 	}
 	rows.Close()
 	counts := map[string]int{}
-	files := map[string]string{"train": "", "validation": "", "heldout": ""}
+	files := map[string]string{"train": "", "validation": "", "heldout": "", "negative": ""}
 	seen := map[string]string{}
 	for _, id := range ids {
 		rs, err := records(tx, id)
@@ -204,10 +205,15 @@ func dataset(db *sql.DB, p, dest string, enc *json.Encoder) error {
 			continue
 		}
 		if s.Outcome != "independent" && s.Outcome != "transfer-pass" {
-			counts["negative"]++
-			continue
+			if part == "train" {
+				part = "negative"
+			}
 		}
-		b, err := json.Marshal(sample{1, id, s.Family, s.Outcome, rs})
+		timeline, err := observations(tx, id)
+		if err != nil {
+			return err
+		}
+		b, err := json.Marshal(sample{timeline, 1, id, s.Family, s.Outcome, rs})
 		if err != nil {
 			return err
 		}

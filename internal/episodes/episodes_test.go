@@ -65,6 +65,8 @@ func TestPipeline(t *testing.T) {
 			r.Explanation = "Falsy values also include zero"
 			r.Example = "v ?? 2"
 		default:
+			r.Independent = true
+			r.Variation = "different case"
 			r.Evidence = "independent"
 			r.Check = "test"
 		}
