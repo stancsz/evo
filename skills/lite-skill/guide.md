@@ -15,3 +15,6 @@ On creation or correction add Curriculum to teach or practice. Select one Dimens
 
 # Recovery
 Stop dispatch. Run lite-skill doctor --json and recovery preview ID. Never retry unknown work. Only the lead may reconcile and authorize a signed recovery apply ID, then recovery verify ID before any further event. Without a trusted key stay held. If the CLI fails use scripts/diagnose-lite-skill.ps1 from the repository. See docs/recovery.md and docs/troubleshooting.md.
+
+# Open book
+Use learn materials for the entire local teacher pack including examples, source, visuals, corrections and decisions. Have the student curate versioned Skill, Wiki and project Brain entries and record notes with retention decisions. Rehearse up to three times including a blank rebuild. Require independent mastery evidence. Freeze notes before a different task. In fresh sessions allow both arms the same book plus teacher Q&A, B also gets student notes. Record consult, exam and impact. Never qualify from this pilot. See docs/open-book.md.

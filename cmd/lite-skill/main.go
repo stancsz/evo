@@ -262,6 +262,7 @@ Orchestration (optional codex-orchestrator kernel):
   doctor [--json] | recovery plan|preview|apply|verify ID
   learn compare|assess|calibrate|profile|support|drill|simulate [--suite all]
   teach | practice | learn ACTION   JSON stdin, learn simulate needs no input
+  learn materials|notes|rehearse|mastery|exam|consult|impact   Host open-book ledger
   active|grade|stuck|hint|share|shared|dismiss|capture|inbox|distill|reproduce|evaluate|qualify|capabilities|recall|feedback|regress|suspend  JSON stdin (docs/transfer.md)
   orchestrate ROOT ACTION   route|begin|pause|resume|fail|finish|status|hook
                                 observe|reconcile|report|learn|evaluate
