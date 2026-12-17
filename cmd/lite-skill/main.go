@@ -49,7 +49,7 @@ func (o *countedOutput) Write(data []byte) (int, error) {
 }
 
 func main() {
-	if len(os.Args) > 1 && (os.Args[1] == "collect" || os.Args[1] == "student" || os.Args[1] == "dataset") {
+	if len(os.Args) > 1 && (os.Args[1] == "collect" || os.Args[1] == "student" || os.Args[1] == "dataset" || os.Args[1] == "cora") {
 		if err := episodes.Run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -286,6 +286,7 @@ Learning:
   wiki list|show --skill ID --version V --trigger CODE [LESSON_ID]
   collect enable|disable|doctor|status|report|retain DAYS|purge --confirm
   student status [EPISODE]|record   (lead JSON stdin)
+  cora status | query [ABSOLUTE_BUNDLE] | export ABSOLUTE_NEW_JSONL   (JSON stdin for query and export)
   dataset stats|validate|export ABSOLUTE_NEW_DIRECTORY
   telemetry enable|disable|status|report|purge --confirm
   telemetry export --out NEW | --otlp http/protobuf|grpc

@@ -1,5 +1,7 @@
 # Lite Skill - AI Agent Skill Runtime
 
+[Local CoRA routing and training handoff](docs/cora.md)
+
 [Continuous learning and local episode exports](docs/episodes.md)
 
 **Big skills. Tiny context.** [中文](README.zh-CN.md) · [Author guide](docs/author.md) · [Host integration](docs/host.md) · [Telemetry](docs/telemetry.md)
