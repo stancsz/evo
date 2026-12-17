@@ -80,6 +80,10 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 		if e = rows.Err(); e != nil {
 			return e
 		}
+		var recovered int
+		if e = db.QueryRow("SELECT count(*) FROM live_turns").Scan(&recovered); e != nil {
+			return e
+		}
 		var incomplete int
 		if e = db.QueryRow("SELECT count(*) FROM events a WHERE kind='UserPromptSubmit' AND NOT EXISTS(SELECT 1 FROM events b WHERE b.episode=a.episode AND b.kind IN ('Stop','Interrupt'))").Scan(&incomplete); e != nil {
 			return e
@@ -88,7 +92,7 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 		if op == "collect doctor" {
 			issues = diagnostics(counts)
 		}
-		return enc.Encode(map[string]any{"issues": issues, "enabled": enabled(h), "project": p, "events": counts, "incomplete": incomplete, "startup_observed": counts["SessionStart"] > 0, "version": 1})
+		return enc.Encode(map[string]any{"issues": issues, "enabled": enabled(h), "project": p, "events": counts, "metadata_turns": recovered, "incomplete": incomplete, "startup_observed": counts["SessionStart"] > 0, "version": 1})
 	case "collect purge", "collect retain":
 		if len(args) != 3 {
 			return usage

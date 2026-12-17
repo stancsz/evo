@@ -50,3 +50,5 @@ With collection and memory enabled, a trusted lead on Codex or Claude Code can p
 Repeat identical input to recover a lost response. A changed payload with the same receipt is rejected. The response gives Ref and Telemetry. The project ledger atomically stores a summary and, when telemetry is enabled, one OTLP JSON log with an opaque reference, outcome, assistance category and supplied measurements. This separate local log stays out of general telemetry exports. Disabling telemetry suppresses new signals without backfill. Use collect disable to stop explicit summaries too. The existing collect retain and purge commands cover lessons and their signals.
 
 Use `lite-skill student recall FAMILY` to inspect the latest five summaries, `lite-skill student lesson REF` for private details and `lite-skill student otel REF` for the log alone. A missing signal returns a nonzero exit. Check newer withdrawals before reuse and verify a private Second Brain note separately by its Concept ID.
+
+See [live episode collection and controlled CoRA trials](live-cora.md) for the optional metadata companion and direct demonstrations.
