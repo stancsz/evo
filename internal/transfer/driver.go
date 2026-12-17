@@ -13,6 +13,10 @@ import (
 
 // All external execution is a hand-off. The driver has no network or process adapter.
 func Workflow(action string, in io.Reader, out io.Writer) error {
+	switch action {
+	case "materials", "notes", "rehearse", "mastery", "exam", "consult", "impact":
+		return bookCommand(action, in, out)
+	}
 	if action == "simulate-all" {
 		return suite(out)
 	}
