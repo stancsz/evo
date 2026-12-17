@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stancsz/lite-skill/internal/audit"
+	"github.com/stancsz/lite-skill/internal/host"
 	"github.com/stancsz/lite-skill/internal/learning"
 	"github.com/stancsz/lite-skill/internal/search"
 	"github.com/stancsz/lite-skill/internal/transfer"
@@ -50,7 +51,7 @@ func main() {
 	started := time.Now()
 	output := &countedOutput{Writer: os.Stdout}
 	code := run(os.Args[1:], output, os.Stderr)
-	if len(os.Args) > 1 && os.Args[1] != "learn" && os.Args[1] != "transfer-observe" {
+	if len(os.Args) > 1 && os.Args[1] != "doctor" && os.Args[1] != "recovery" && os.Args[1] != "learn" && os.Args[1] != "transfer-observe" {
 		size := output.size
 		if size == 0 {
 			size = -1
@@ -80,9 +81,26 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	switch args[0] {
+	case "doctor", "recovery":
+		if args[0] == "doctor" && len(args) > 1 && args[1] != "--json" {
+			return skillCommand(args, stdout, stderr)
+		}
+		if err := transfer.Health(args, os.Stdin, stdout, func(root string) error {
+			for _, a := range []string{"preflight", "complete"} {
+				if _, e := host.Check(root, a); e != nil {
+					return e
+				}
+			}
+			return nil
+		}); err != nil {
+			return fail(stderr, err.Error())
+		}
+		return 0
 	case "learn", "teach", "practice":
 		a := args[0]
-		if a == "learn" {
+		if a == "learn" && len(args) == 4 && args[1] == "simulate" && args[2] == "--suite" && args[3] == "all" {
+			a = "simulate-all"
+		} else if a == "learn" {
 			if len(args) != 2 {
 				return fail(stderr, "usage: lite-skill learn ACTION")
 			}
@@ -130,7 +148,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail(stderr, err.Error())
 		}
 		return 0
-	case "init", "validate", "inspect", "doctor", "list", "optimize":
+	case "init", "validate", "inspect", "list", "optimize":
 		return skillCommand(args, stdout, stderr)
 	}
 	var result any
@@ -241,6 +259,8 @@ Workflow:
   mcp --root PATH
 
 Orchestration (optional codex-orchestrator kernel):
+  doctor [--json] | recovery plan|preview|apply|verify ID
+  learn compare|assess|calibrate|profile|support|drill|simulate [--suite all]
   teach | practice | learn ACTION   JSON stdin, learn simulate needs no input
   active|grade|stuck|hint|share|shared|dismiss|capture|inbox|distill|reproduce|evaluate|qualify|capabilities|recall|feedback|regress|suspend  JSON stdin (docs/transfer.md)
   orchestrate ROOT ACTION   route|begin|pause|resume|fail|finish|status|hook

@@ -13,12 +13,18 @@ import (
 
 // All external execution is a hand-off. The driver has no network or process adapter.
 func Workflow(action string, in io.Reader, out io.Writer) error {
+	if action == "simulate-all" {
+		return suite(out)
+	}
 	if action == "simulate" {
 		result, e := simulate()
 		if e != nil {
 			return e
 		}
 		return json.NewEncoder(out).Encode(result)
+	}
+	if action == "recover" {
+		return fmt.Errorf("use doctor and recovery plan for a held run")
 	}
 	var i Input
 	buf, err := io.ReadAll(io.LimitReader(in, 1<<20))
@@ -60,7 +66,7 @@ func demo(project string) Input {
 	return Input{Scope: Scope{project, "save-as", "1", "local", "gpt-6-luna", "high"},
 		Task: "demo", Run: "first", Brief: "Resolve a pending save.", Event: Event{Session: "student-A"},
 		Source: Contribution{"mock-source", "teacher", astra, "mock-teacher", "before", "after", "match identity", "accepted", ""},
-		Lesson: Lesson{"Match the request", "Pending ID", "Check stale callbacks", "Single pending operation", "Retry", "Matching completion", "Stale callback"}}
+		Lesson: Lesson{"Match the request", "Pending ID", "Check stale callbacks", "Single pending operation", "Retry", "Matching completion", "Stale callback", nil}}
 }
 func scenario() []Event {
 	return []Event{
@@ -69,12 +75,12 @@ func scenario() []Event {
 		{Action: "resume"},
 		{Action: "submit", Artifact: "patch", Evidence: "cases"},
 		{Action: "review", Actor: astra, Receipt: "grade1", Outcome: "pass", Evidence: "8/8"},
-		{Action: "teach-back", Back: &TeachBack{"ID absent", "use explicit check", "zero", "boundary test", "Reject all falsy IDs", "pending IDs"}},
+		{Action: "teach-back", Back: &TeachBack{"ID absent", "use explicit check", "zero", "boundary test", "Reject all falsy IDs", "pending IDs", nil}},
 		{Action: "review-back", Actor: astra, Receipt: "review1", Evidence: "zero valid", Outcome: "fail", Hint: "Contrast zero with null."},
 		{Action: "resume"},
 		{Action: "submit", Artifact: "patch2", Evidence: "cases2"},
 		{Action: "review", Actor: astra, Receipt: "grade2", Outcome: "pass", Evidence: "8/8"},
-		{Action: "teach-back", Back: &TeachBack{"Falsy means absent", "Compare against null", "Zero is valid", "Test zero and null", "Reject only null", "Null sentinel only"}},
+		{Action: "teach-back", Back: &TeachBack{"Falsy means absent", "Compare against null", "Zero is valid", "Test zero and null", "Reject only null", "Null sentinel only", &domains()[0].Rule}},
 		{Action: "review-back", Actor: astra, Receipt: "review2", Evidence: "correct", Outcome: "pass"},
 		{Action: "revise", Actor: "host", NextVersion: "2"},
 	}

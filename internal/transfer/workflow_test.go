@@ -14,7 +14,7 @@ import (
 // Only these standard library capabilities and the existing embedded SQLite
 // driver are allowed in the workflow. No SDK, network or subprocess fallback.
 func TestOfflineBoundary(t *testing.T) {
-	allowed := " bytes crypto/sha256 crypto/ed25519 database/sql encoding/hex encoding/json errors fmt io math os path/filepath strconv strings time modernc.org/sqlite "
+	allowed := " bytes crypto/sha256 crypto/ed25519 database/sql encoding/hex encoding/json errors fmt io math os sort path/filepath strconv strings time modernc.org/sqlite "
 	files, _ := filepath.Glob("*.go")
 	for _, path := range files {
 		if strings.HasSuffix(path, "_test.go") {

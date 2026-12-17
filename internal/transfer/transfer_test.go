@@ -78,7 +78,7 @@ func TestJourney(t *testing.T) {
 	if strings.Contains(call("inbox", true), "child") {
 		t.Fatal("not drained")
 	}
-	r.Lesson = Lesson{"teaching", "signals", "checks", "boundary", "recovery", "example", "avoid"}
+	r.Lesson = Lesson{"teaching", "signals", "checks", "boundary", "recovery", "example", "avoid", nil}
 	var state State
 	json.Unmarshal([]byte(call("distill", true)), &state)
 	r.Digest = state.Digest

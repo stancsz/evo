@@ -40,7 +40,7 @@ The lead is the trusted event writer. The executable emits requests and **does n
 - For each event supply Project, Run, Digest and Event with unique ID, original student Session and Actor. Repeating identical events is safe. Use `learn status`, `history`, `report`, `wiki` (Level 0–4) or `patch` with the same binding. The Wiki Markdown is rendered from the immutable lesson. Higher levels add method, checks, signals, limits, examples and recovery. Only the project host may read candidates.
 - Student actions are `learn help` (Kind, Expected, Observed, Attempted, Evidence, CanVerify), `resume`, `submit` (Artifact and Evidence) and `teach-back` (Back with Assumption, Correction, Recognition, Verification, Instruction and Applies). Use knowledge, retrieval, project, direction, execution, perception, judgment, capability, requirement or tool for Kind.
 - `learn respond` requires the requested coach as Actor, Receipt and Hint. Then resume the original student. Use `review` and `review-back` with the Astra teacher as Actor, fresh Receipt, Evidence, Outcome pass or fail and Hint on failure. A failed explanation returns to the student. A successful one requests `learn revise` from host. It derives a candidate version from the patch unless NextVersion is supplied. A conflicting version fails closed. Identical knowledge reuses the existing version.
-- The host may `hold` with Evidence on an unknown outcome and `recover` with Receipt after reconciliation. Use `cancel` or `takeover` with Evidence to terminate. Takeover cannot graduate a student. Retain the original session until terminal status.
+- The host may `hold` with Evidence on an unknown outcome and follow [lead recovery](recovery.md) after reconciliation. Use `cancel` or `takeover` with Evidence to terminate. Takeover cannot graduate a student. Retain the original session until terminal status.
 - All underlying commands still accept the earlier JSON inputs. Existing records stay in ~/.lite-skill/transfer/private.db. Old unbound approvals are historical only. The CLI alias lite-transfer can use the identical executable.
 
 ## Promotion boundary
@@ -61,4 +61,20 @@ Use three new practice runs with distinct briefs and sessions on one revision. T
 
 When next requests choose, use learn choose with student Rule and Evidence before submit. Supply Effect with the submission. The reviewer checks artifact evidence and reports the verdict. A passing review requires both identifiers to match the host's sealed expectations. Use learn generalize with Comparisons containing the three run IDs to collect unassisted results. This does not promote a release.
 
-Tag coaching events with Support set to direction, diagnosis, demonstration or solution. Omitted labels are unspecified. Any help disqualifies an independent result. The simulate comparison interprets one specific null-handling instruction in a toy rule engine. It checks a zero identifier, an empty-string identifier and a counterexample where zero is reserved, then removes the instruction. It measures fixture behavior only.
+Tag coaching events with Support set to direction, diagnosis, demonstration or solution. Omitted labels are unspecified. Any help disqualifies an independent result.
+
+## Teaching for transfer
+
+Ordinary observations remain lightweight. The lead selects relevant exercises at creation, blockage, correction or review. For a new teach or practice request add this optional top-level field. Keep the full input, rubric, answer key and teacher work on the host. Send students only the next payload.
+
+```json
+{"Curriculum":{"Dimension":"keyboard","Required":["tab-order"],"Cases":[{"ID":"a","Facts":{"focus":"visible"}},{"ID":"b","Facts":{"focus":"hidden"}}],"Key":{"Best":"a","Difference":"focus","Fix":"restore outline"}}}
+```
+
+1. Contrast examples. The student submits a compare Event with Answer containing Best, Difference and Fix. Use agreed short tokens for exact matching. Wrong comparisons require coaching. A host reviewer still judges artifact quality.
+2. Transfer a principle. For structured prediction set Lesson.Principle and matching Curriculum.Principle plus Facts. Ask for choose before implementation. Change surface details, then change context, then violate the rule's precondition. Compare against separately prepared expected effects. See internal/transfer/principles.go and journey_v2.go for runnable fixtures.
+3. Calibrate confidence. Use assess with Assessment such as `{"Verified":["tab-order"],"Unverified":[],"Missing":[],"Confidence":"high","Decision":"ready"}`. Use verify or help when checks are open. Resume invalidates assessment. Before submission a teacher can calibrate with evidence, receipt and outcome. Only cite a distinct independent passing run of the same brief and digest as Counterfactual. Self-reports never replace review.
+4. Fade support. Read learn support. Start with independent effort, then notes, direction, diagnosis, demonstration and solution. Two distinct successful tasks at a level reduce suggested help. Repeated same-cause failure raises it. Use a small Advisor hint for a verifiable obstacle or targeted teacher intervention for a judgment gap. Lead dispatches, student resumes. Aided work cannot qualify.
+5. Deliberate practice. Read learn profile and drill with the run binding. Pick one weak dimension, keep other constraints fixed and retry on unseen inputs. Profiles separate models, versions and environments and use run creation order. Recommendations never dispatch. Repeat in a fresh session without hints and retain independent QA.
+
+Run `lite-skill learn simulate --suite all` for local scripted exercises and `go test ./... -count=1` for additional damage, persistence and replay tests. Offline passing shows workflow behavior only. It grants no model qualification.

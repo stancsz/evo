@@ -9,3 +9,9 @@ Use telemetry report for local spans and verified runs. Keep model usage distinc
 
 # Teaching
 Use lite-skill learn simulate for an isolated model-free example. Use teach to capture and distill a teacher demonstration or practice with a prepared candidate. Pipe one JSON object per action. See docs/transfer.md. Give an isolated fresh student only the initial learn next Payload. Record its actual session. Only the lead may dispatch external work. Reconcile unknown outcomes before retry. For help use learn help, next, respond, resume. Prefer one Spot Advisor hint when students can verify the fix. Otherwise request targeted Sol or Astra review. Resume the same student. Use submit and review on student work. For assisted results use teach-back, review-back, revise, patch. Preserve provenance and do not activate without independent real replay and signed review. Never send secrets or transcripts. Keep artifacts in project scope. Share only approved sanitized methods.
+
+# Education
+On creation or correction add Curriculum to teach or practice. Select one Dimension and Required checks. Optionally add contrasting Cases with a host-only Key and a typed Principle with Facts. Follow learn next, compare, choose and assess before submit. On blockage request the least sufficient help, resume the same student and reassess. On review read learn profile, support and drill. Reduce help after distinct successes. Keep candidates isolated until fresh independent work passes review. See docs/transfer.md.
+
+# Recovery
+Stop dispatch. Run lite-skill doctor --json and recovery preview ID. Never retry unknown work. Only the lead may reconcile and authorize a signed recovery apply ID, then recovery verify ID before any further event. Without a trusted key stay held. If the CLI fails use scripts/diagnose-lite-skill.ps1 from the repository. See docs/recovery.md and docs/troubleshooting.md.
