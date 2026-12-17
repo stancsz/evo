@@ -42,3 +42,11 @@ Suppose the student tries `value || 10` twice and fails a zero test. A hint fail
 Freeze the external helper model. Minimize next-token loss on the target only, updating the low-rank matrices. Never include future checks or the teacher answer in the input. Train abstention from independently successful attempts. Compare with retrieval alone on frozen unseen families, including wrong-context controls. This repository does not train or load weights.
 
 Start experiments at rank 8 on query and value projections. With 24 layers, two square 2048-wide projections per layer and 2-byte parameters, the payload is 24 × 2 × 8 × (2048 + 2048) × 2 = 3,145,728 bytes (3 MiB), plus the safetensors header. Actual dimensions determine file size. Exclude base weights and optimizer state.
+
+## Portable student lessons
+
+With collection and memory enabled, a trusted lead on Codex or Claude Code can pipe a reviewed JSON summary to `lite-skill student record --lesson` in the project. This does not require a prompt event and never counts toward qualification. Use a stable lowercase SHA-256 Receipt of scoped evidence, a lowercase Family slug (up to 31 characters), nonempty Problem, Cause, Method, Evidence and Boundary, Help (none, advisor, sol, astra or mixed), Outcome (verified, failed or withdrawn) and Reviewed true. Optional nonnegative integer fields are DurationMS, InputTokens and OutputTokens. Never submit private identifiers, credentials or raw transcripts.
+
+Repeat identical input to recover a lost response. A changed payload with the same receipt is rejected. The response gives Ref and Telemetry. The project ledger atomically stores a summary and, when telemetry is enabled, one OTLP JSON log with an opaque reference, outcome, assistance category and supplied measurements. This separate local log stays out of general telemetry exports. Disabling telemetry suppresses new signals without backfill. Use collect disable to stop explicit summaries too. The existing collect retain and purge commands cover lessons and their signals.
+
+Use `lite-skill student recall FAMILY` to inspect the latest five summaries, `lite-skill student lesson REF` for private details and `lite-skill student otel REF` for the log alone. A missing signal returns a nonzero exit. Check newer withdrawals before reuse and verify a private Second Brain note separately by its Concept ID.

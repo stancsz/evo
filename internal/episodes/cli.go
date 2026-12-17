@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-var usage = errors.New("expected collect enable|disable|status|doctor|report|purge --confirm|retain DAYS, student status [EPISODE]|record, dataset stats|validate|export NEW_DIRECTORY")
+var usage = errors.New("expected collect enable|disable|status|doctor|report|purge --confirm|retain DAYS, student status [EPISODE]|record [--lesson]|recall FAMILY|lesson REF|otel REF, dataset stats|validate|export NEW_DIRECTORY")
 
 func Run(args []string, in io.Reader, out io.Writer) error {
 	if len(args) < 2 {
@@ -97,16 +97,27 @@ func Run(args []string, in io.Reader, out io.Writer) error {
 			if args[2] != "--confirm" {
 				return usage
 			}
-			_, e = db.Exec("DELETE FROM events; DELETE FROM health")
+			_, e = db.Exec("DELETE FROM events; DELETE FROM health; DELETE FROM lessons")
 		} else {
 			days, err := strconv.Atoi(args[2])
 			if err != nil || days < 1 || days > 36500 {
 				return usage
 			}
 			_, e = db.Exec("DELETE FROM events WHERE sid IN (SELECT sid FROM events GROUP BY sid HAVING max(at) < ?)", time.Now().AddDate(0, 0, -days).UnixMilli())
+			if e == nil {
+				_, e = db.Exec("DELETE FROM lessons WHERE at < ?", time.Now().AddDate(0, 0, -days).UnixNano())
+			}
 		}
 		return e
+	case "student recall", "student lesson", "student otel":
+		return readLesson(db, args, out)
 	case "student record":
+		if len(args) == 3 && args[2] == "--lesson" {
+			return saveLesson(db, h, in, out)
+		}
+		if len(args) != 2 {
+			return usage
+		}
 		if !enabled(h) {
 			return errors.New("collection disabled")
 		}

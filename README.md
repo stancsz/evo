@@ -118,3 +118,5 @@ For optional legacy compatibility tests only, run `python -B scripts/check_sbfs.
 Use [five teaching methods](docs/transfer.md#teaching-for-transfer) on creation, correction, blockage and review. Run `lite-skill learn simulate --suite all` offline. For a fault start with `lite-skill doctor --json`, then follow [lead recovery](docs/recovery.md) or [troubleshooting](docs/troubleshooting.md).
 
 See [open-book apprenticeship](docs/open-book.md) for the student notes and paired exam protocol.
+
+See [portable student lessons](docs/episodes.md#portable-student-lessons) for private recovery records and local OTLP readback.

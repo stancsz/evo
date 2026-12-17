@@ -79,6 +79,7 @@ func open(h, p string) (*sql.DB, error) {
 	_, e = db.Exec(`PRAGMA busy_timeout=1500; PRAGMA secure_delete=ON;
  CREATE TABLE IF NOT EXISTS events(n INTEGER PRIMARY KEY, sid TEXT, episode TEXT, kind TEXT, at INTEGER, body TEXT, UNIQUE(sid,episode,kind,body));
  CREATE INDEX IF NOT EXISTS by_episode ON events(episode);
+ CREATE TABLE IF NOT EXISTS lessons(receipt TEXT PRIMARY KEY, ref TEXT UNIQUE NOT NULL, at INTEGER NOT NULL, body BLOB NOT NULL, signal BLOB);
  CREATE TABLE IF NOT EXISTS health(reason TEXT PRIMARY KEY, count INTEGER);`)
 	if e != nil {
 		db.Close()
