@@ -42,4 +42,3 @@ Suppose the student tries `value || 10` twice and fails a zero test. A hint fail
 Freeze the external helper model. Minimize next-token loss on the target only, updating the low-rank matrices. Never include future checks or the teacher answer in the input. Train abstention from independently successful attempts. Compare with retrieval alone on frozen unseen families, including wrong-context controls. This repository does not train or load weights.
 
 Start experiments at rank 8 on query and value projections. With 24 layers, two square 2048-wide projections per layer and 2-byte parameters, the payload is 24 × 2 × 8 × (2048 + 2048) × 2 = 3,145,728 bytes (3 MiB), plus the safetensors header. Actual dimensions determine file size. Exclude base weights and optimizer state.
-

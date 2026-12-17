@@ -136,3 +136,54 @@ func TestGuard(t *testing.T) {
 		t.Fatal("verification without attempt")
 	}
 }
+
+func TestIndependentAndCorrection(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
+	if len(diagnostics(map[string]int{})) < 2 {
+		t.Fatal("missing diagnostic")
+	}
+	base := Record{Episode: digest("e"), Family: "case", Reviewed: true, Model: "luna", Task: "test", Method: "method"}
+	var rs []Record
+	step := func(kind, next string) {
+		r := base
+		r.ID = fmt.Sprint(len(rs))
+		r.Receipt = digest(r.ID)
+		r.Kind = kind
+		r.Correction = "explicit"
+		r.Hint = "try this"
+		r.Evidence = "independent test"
+		r.Check = "suite"
+		r.Cause = "error"
+		r.Independent = true
+		rs = append(rs, r)
+		s, e := replay(rs)
+		if e != nil || s.Next != next {
+			t.Fatal(e, s)
+		}
+	}
+	step("attempt", "check")
+	step("verified", "done")
+	s, _ := replay(rs)
+	if s.Outcome != "independent" {
+		t.Fatal(s)
+	}
+	step("correction", "request-hint")
+	step("hint", "retry")
+	step("attempt", "check")
+	step("failure", "request-astra")
+	r := base
+	r.Kind = "demo"
+	r.ID = "x"
+	r.Receipt = digest("x")
+	r.Explanation = "fix"
+	r.Boundary = "zero"
+	r.Counterexample = "null"
+	r.Check = "check"
+	r.Example = "demo"
+	if _, e := replay(append(rs, r)); e == nil {
+		t.Fatal("wrong teacher")
+	}
+	r.Model = "gpt-6.3-astra"
+	rs = append(rs, r)
+	step("teacher-fail", "review")
+}

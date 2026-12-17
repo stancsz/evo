@@ -27,4 +27,3 @@ class Hooks(unittest.TestCase):
             other.touch()
             with self.assertRaises(ValueError):
                 install(home, other, backup, True)
-

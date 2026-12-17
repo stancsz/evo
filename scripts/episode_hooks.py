@@ -62,4 +62,3 @@ if __name__ == "__main__":
     args = parser.parse_args()
     print(install(Path(os.getenv("CODEX_HOME", Path.home() / ".codex")),
                   args.exe, args.backup, args.apply))
-
