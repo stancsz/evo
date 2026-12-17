@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stancsz/lite-skill/internal/audit"
+	"github.com/stancsz/lite-skill/internal/episodes"
 	"github.com/stancsz/lite-skill/internal/host"
 	"github.com/stancsz/lite-skill/internal/learning"
 	"github.com/stancsz/lite-skill/internal/search"
@@ -48,6 +49,13 @@ func (o *countedOutput) Write(data []byte) (int, error) {
 }
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "collect" || os.Args[1] == "student" || os.Args[1] == "dataset") {
+		if err := episodes.Run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	started := time.Now()
 	output := &countedOutput{Writer: os.Stdout}
 	code := run(os.Args[1:], output, os.Stderr)
@@ -276,6 +284,9 @@ Learning:
   run --skill ID --version V --trigger CODE --check cases --cases FILE [--candidate NOTE]
   memory enable|disable|status|collect|recall
   wiki list|show --skill ID --version V --trigger CODE [LESSON_ID]
+  collect enable|disable|doctor|status|report|retain DAYS|purge --confirm
+  student status [EPISODE]|record   (lead JSON stdin)
+  dataset stats|validate|export ABSOLUTE_NEW_DIRECTORY
   telemetry enable|disable|status|report|purge --confirm
   telemetry export --out NEW | --otlp http/protobuf|grpc
   wiki export --skill ID --version V --trigger CODE --out NEW

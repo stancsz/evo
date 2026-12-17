@@ -1,5 +1,7 @@
 # Lite Skill - AI Agent Skill Runtime
 
+[持续学习、学生模式与本地训练数据导出](docs/episodes.md)
+
 [English](README.md) · [中文作者指南](docs/author.zh-CN.md) · [完整练习](docs/author.md) · [本地遥测](docs/telemetry.md)
 
 让强模型把经验写成可验证的技能，让执行端只加载这次任务需要的知识。Lite Skill 把 Markdown、LLM Wiki、检查清单和 OpenTelemetry 集中在一个 Go 程序里。

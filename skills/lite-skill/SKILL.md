@@ -11,4 +11,4 @@ For missing detail use `lite-skill ask PATH "terms"`. Include `--skill ID --vers
 
 Use `lite-skill audit PATH` for authoring and `lite-skill init NEW` for a starter. Web search requires a public query, permission and provider configuration. Never send private context.
 
-Keep normal contributions lightweight. Load education for creation, blockage, correction or review only. For apprenticeship or student notes load open-book. On framework failure stop dispatch and load recovery.
+Keep normal contributions lightweight. Load education for creation, blockage, correction or review only. For Codex learning episodes or student mode load episodes. For apprenticeship or student notes load open-book. On framework failure stop dispatch and load recovery.
