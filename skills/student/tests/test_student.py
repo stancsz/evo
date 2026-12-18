@@ -19,8 +19,8 @@ PARENT = REPO / "skills" / "lite-skill"
 SOURCE_SHA = "fc46edef71779a14fa6f79534de66f12cc5cc417"
 PINNED = {
     "SKILL.md": "c6a86583cd5a632cb1f6e8b01a14ec9527a1bc238ed1dd835247e0915cc65151",
-    "knowledge/index.md": "796a67aa207c63ef64646885a9a8d6be9f01084404c02f610da7ddf1d8bad84b",
-    "lite-skill.yaml": "22c16b4e7f3be2d181b7416b396f55c2831b2005bd564a8a7797a69c43a27d78",
+    "knowledge/index.md": "ee9f793914f2a5e7a560e2d13a7a665d828a20b90a8cb06e938a28571d5d7dd9",
+    "lite-skill.yaml": "4d80afb3e2005e1da9ca381c957f599d4abff8a8af79776a8d7e6f481f621485",
     "memory.py": "bf0d2deaa8b91a1953d999101e436de6935af9d2e24a90b1c3858a52165f02e2",
     "transfer.py": "f1deb267bb8d83b0658ff0a83d075bcf7d04b012be1a04e14838ca038a676aa4",
 }

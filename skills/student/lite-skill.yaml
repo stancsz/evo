@@ -18,7 +18,7 @@ completion:
     required_files:
         - knowledge/index.md
     sha256:
-        knowledge/index.md: 796a67aa207c63ef64646885a9a8d6be9f01084404c02f610da7ddf1d8bad84b
+        knowledge/index.md: ee9f793914f2a5e7a560e2d13a7a665d828a20b90a8cb06e938a28571d5d7dd9
 evidence:
     - id: recover
       path: knowledge/index.md
