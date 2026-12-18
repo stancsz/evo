@@ -111,6 +111,21 @@ class StudentContinuity(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return json.loads(result.stdout)
 
+    def assert_install_receipt(self, receipt, destination):
+        self.assertIs(receipt.get("applied"), True, receipt)
+        self.assertEqual(Path(receipt["destination"]).resolve(), destination.resolve())
+        self.assertEqual(receipt.get("source_sha"), AGENTS_MD)
+
+    def test_noop_or_wrong_destination_receipt_is_rejected(self):
+        target = Path("synthetic-home/.agents/skills/student")
+        with self.assertRaises(AssertionError):
+            self.assert_install_receipt(
+                {"applied": False, "destination": str(target), "source_sha": AGENTS_MD}, target)
+        with self.assertRaises(AssertionError):
+            self.assert_install_receipt(
+                {"applied": True, "destination": "synthetic-home/.codex/skills/student",
+                 "source_sha": AGENTS_MD}, target)
+
     def rollback_successor(self, env, staged, home, destination):
         command = [sys.executable, "-B", str(INSTALLER), "--staged", str(staged),
                    "--home", str(home), "--destination", destination,
@@ -221,10 +236,17 @@ class StudentContinuity(unittest.TestCase):
         self.assert_single_writer(home)
         self.assert_no_unexpected_writes(base, before, legacy_destination, successor_destination)
 
-        self.install_successor(env, staged, home, successor_destination)
+        legacy_isolated = staged / "isolated-legacy-route"
+        cross_layout = legacy_destination != successor_destination
+        if cross_layout:
+            staged.mkdir(parents=True, exist_ok=True)
+            legacy.rename(legacy_isolated)
+            self.assertFalse(legacy.exists())
+
+        receipt = self.install_successor(env, staged, home, successor_destination)
         successor = home / successor_destination
-        self.assertEqual(successor, home / successor_destination)
-        self.assertEqual((successor / "transfer.py").resolve(), (home / successor_destination / "transfer.py").resolve())
+        self.assert_install_receipt(receipt, successor)
+        self.assertTrue((successor / "transfer.py").is_file())
         for name, expected in PINNED.items():
             self.assertEqual(digest_of(successor / name), expected, name)
 
@@ -235,6 +257,13 @@ class StudentContinuity(unittest.TestCase):
         self.assert_single_writer(home)
 
         self.rollback_successor(env, staged, home, successor_destination)
+        if cross_layout:
+            self.assertEqual(tree(successor), {}, "rollback must remove successor files")
+            self.assertTrue(legacy_isolated.is_dir())
+            legacy_isolated.rename(legacy)
+        else:
+            self.assertTrue(successor.is_dir(), "same-layout rollback must restore the legacy route")
+        self.assertTrue(legacy.is_dir(), "rollback must restore the legacy route")
         for name, expected in PINNED.items():
             self.assertEqual(digest_of(legacy / name), expected, name)
 
