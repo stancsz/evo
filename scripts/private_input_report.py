@@ -8,6 +8,7 @@ repeated_failures, elapsed_seconds, and optional usd_actual/usd_estimated.
 import argparse
 import json
 import math
+import os
 from collections import Counter
 from pathlib import Path
 
@@ -27,6 +28,8 @@ def summarize(data):
             raise ValueError(f"{label} must be finite and nonnegative")
 
     number(threshold, "quality_threshold")
+    if not isinstance(task, str) or not task.strip() or setup is None:
+        raise ValueError("task_id and model_setup must be present")
     if not isinstance(runs, list) or not runs:
         raise ValueError("quality_threshold and nonempty runs required")
     groups = {arm: [] for arm in ARMS}
@@ -35,7 +38,7 @@ def summarize(data):
         if arm not in groups or row.get("task_id") != task:
             raise ValueError("unmatched task or unknown arm")
         case_id = row.get("case_id")
-        if not isinstance(case_id, (str, int)) or isinstance(case_id, bool) or str(case_id) == "":
+        if not isinstance(case_id, str) or not case_id.strip() or case_id != case_id.strip():
             raise ValueError("each run requires a nonempty case_id")
         if row.get("model_setup") != setup:
             raise ValueError("model/tool setup mismatch")
@@ -45,13 +48,13 @@ def summarize(data):
         number(quality, "quality")
         if not isinstance(row.get("accepted"), bool):
             raise ValueError("accepted must be explicit boolean")
-        tokens = row.get("tokens_by_role", {})
-        if not isinstance(tokens, dict) or set(tokens) - set(ROLES):
-            raise ValueError("tokens_by_role has unknown roles")
+        tokens = row.get("tokens_by_role")
+        if not isinstance(tokens, dict) or set(tokens) != set(ROLES):
+            raise ValueError("tokens_by_role must measure every required role")
         for role, count in tokens.items():
             number(count, f"{role} tokens")
         for field in ("interventions", "reused_lessons", "repeated_failures", "elapsed_seconds"):
-            number(row.get(field, 0), field)
+            number(row.get(field), field)
         for field in ("usd_actual", "usd_estimated"):
             number(row.get(field), field, optional=True)
         groups[arm].append(row)
@@ -71,7 +74,7 @@ def summarize(data):
         accepted = sum(r["accepted"] and r["quality"] >= threshold for r in rows)
         actual = [r.get("usd_actual") for r in rows]
         estimated = [r.get("usd_estimated") for r in rows]
-        results[arm] = {
+        aggregates = {
             "runs": len(rows), "accepted": accepted,
             "tokens_by_role": dict(counts), "tokens_total": sum(counts.values()),
             "interventions": sum(r.get("interventions", 0) for r in rows),
@@ -84,9 +87,23 @@ def summarize(data):
             "usd_estimated_per_accepted": (sum(estimated) / accepted if accepted and all(x is not None for x in estimated) else None),
             "price_status": "actual and estimated" if all(x is not None for x in actual + estimated) else "missing prices explicitly null",
         }
-    return {"task_id": task, "model_setup": setup, "quality_threshold": threshold,
+        for key, value in aggregates.items():
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                number(value, f"aggregate {key}", optional=True)
+            elif isinstance(value, dict):
+                for subkey, subtotal in value.items():
+                    number(subtotal, f"aggregate {key}.{subkey}")
+        results[arm] = aggregates
+    return {"quality_threshold": threshold,
             "quality_rule": "all attempts counted; acceptance requires explicit accepted=true and quality at or above threshold; arms paired by case_id",
             "results": results}
+
+
+def validate_paths(input_path, output_path):
+    if input_path.resolve() == output_path.resolve():
+        raise ValueError("input and output must not refer to the same file")
+    if input_path.exists() and output_path.exists() and os.path.samefile(input_path, output_path):
+        raise ValueError("input and output must not refer to the same file")
 
 
 def main():
@@ -94,7 +111,9 @@ def main():
     p.add_argument("input", type=Path)
     p.add_argument("--output", type=Path, help="write aggregate JSON; default stdout")
     args = p.parse_args()
-    report = json.dumps(summarize(json.loads(args.input.read_text(encoding="utf-8"))), indent=2)
+    if args.output:
+        validate_paths(args.input, args.output)
+    report = json.dumps(summarize(json.loads(args.input.read_text(encoding="utf-8"))), indent=2, allow_nan=False)
     if args.output:
         args.output.write_text(report + "\n", encoding="utf-8")
     else:

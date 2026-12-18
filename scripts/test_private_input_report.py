@@ -1,10 +1,11 @@
 import copy
+import tempfile
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from private_input_report import summarize
+from private_input_report import summarize, validate_paths
 
 
 def fixture():
@@ -68,6 +69,59 @@ class ReportTests(unittest.TestCase):
             data["runs"][0][field] = value
             with self.assertRaises(ValueError):
                 summarize(data)
+
+    def test_rejects_null_metadata_omitted_ids_and_whitespace_case_ids(self):
+        for mutate in (
+            lambda d: d.update(task_id=None),
+            lambda d: d.update(model_setup=None),
+            lambda d: d["runs"][0].update(case_id="   "),
+            lambda d: d["runs"][0].pop("case_id"),
+        ):
+            data = fixture()
+            mutate(data)
+            with self.assertRaises(ValueError):
+                summarize(data)
+
+    def test_requires_measured_effort_and_counts_failures(self):
+        data = fixture()
+        del data["runs"][0]["elapsed_seconds"]
+        with self.assertRaises(ValueError):
+            summarize(data)
+
+    def test_private_metadata_is_never_echoed(self):
+        data = fixture()
+        data["task_id"] = "PRIVATE_TASK_SENTINEL"
+        data["model_setup"] = "PRIVATE_SETUP_SENTINEL"
+        for run in data["runs"]:
+            run.update(task_id=data["task_id"], model_setup=data["model_setup"])
+        output = repr(summarize(data))
+        self.assertNotIn("PRIVATE_", output)
+
+    def test_rejects_input_output_same_file_and_hardlink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "input.json"
+            link = Path(directory) / "alias.json"
+            source.write_text("{}")
+            with self.assertRaises(ValueError):
+                validate_paths(source, source)
+            try:
+                link.hardlink_to(source)
+            except OSError:
+                self.skipTest("hardlinks unavailable")
+            with self.assertRaises(ValueError):
+                validate_paths(source, link)
+
+    def test_rejects_nonfinite_aggregate_overflow(self):
+        data = fixture()
+        for arm in ("baseline", "no_lessons", "learned"):
+            original = next(r for r in data["runs"] if r["arm"] == arm)
+            original["elapsed_seconds"] = 1e308
+            row = dict(next(r for r in data["runs"] if r["arm"] == arm))
+            row["case_id"] = "case-2"
+            row["elapsed_seconds"] = 1e308
+            data["runs"].append(row)
+        with self.assertRaises(ValueError):
+            summarize(data)
 
 
 if __name__ == "__main__":

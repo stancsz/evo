@@ -5,4 +5,3 @@
 Input schema: top-level `task_id`, `model_setup`, `quality_threshold`, and `runs`; each run has `arm`, `case_id`, `task_id`, `model_setup`, the same `quality_threshold`, `quality`, `accepted`, optional role token counts, interventions, reused_lessons, repeated_failures, elapsed_seconds, and optional `usd_actual`/`usd_estimated`. Use the synthetic tests as a schema example; synthetic figures are not measurements.
 
 Run with `python scripts/private_input_report.py private-runs.json` and `python -m unittest scripts/test_private_input_report.py`.
-
