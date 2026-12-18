@@ -1,9 +1,9 @@
 """Isolated bridge check: the real Student helper against this runtime.
 
-The helper is the adjacent agents-md Student transfer index. This check never
-installs anything, never signs real data and never touches production
-fixtures. It builds the local CLI, qualifies one student inside a private
-scratch store and then asks the helper for a route.
+The helper is the Student transfer index imported from agents-md into
+skills/student. This check never installs anything, never signs real data and
+never touches production fixtures. It builds the local CLI, qualifies one
+student inside a private scratch store and then asks the helper for a route.
 """
 
 import hashlib
@@ -17,7 +17,9 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-HELPER = ROOT.parent / "agents-md" / "managed" / "codex" / "skills" / "student" / "transfer.py"
+INREPO = ROOT / "skills" / "student" / "transfer.py"
+SIBLING = ROOT.parent / "agents-md" / "managed" / "codex" / "skills" / "student" / "transfer.py"
+HELPER = INREPO if INREPO.exists() else SIBLING
 MASTER = "gpt-6.3-astra"
 
 
@@ -25,7 +27,7 @@ def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-@unittest.skipUnless(HELPER.exists(), "needs the adjacent agents-md Student helper")
+@unittest.skipUnless(HELPER.exists(), "needs the imported Student helper")
 @unittest.skipUnless(shutil.which("go"), "needs Go")
 class StudentBridgeTest(unittest.TestCase):
     lab = None
