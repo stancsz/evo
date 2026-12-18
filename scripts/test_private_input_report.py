@@ -82,6 +82,15 @@ class ReportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 summarize(data)
 
+    def test_rejects_empty_or_invalid_model_setup(self):
+        for setup in ({}, "   ", False, None, {"model": ""}, {"tools": []}, []):
+            data = fixture()
+            data["model_setup"] = setup
+            for run in data["runs"]:
+                run["model_setup"] = setup
+            with self.subTest(setup=setup), self.assertRaises(ValueError):
+                summarize(data)
+
     def test_requires_measured_effort_and_counts_failures(self):
         data = fixture()
         del data["runs"][0]["elapsed_seconds"]

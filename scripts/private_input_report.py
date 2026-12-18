@@ -16,6 +16,21 @@ ARMS = ("baseline", "no_lessons", "learned")
 ROLES = ("lead", "worker", "teacher", "reviewer", "retry")
 
 
+def valid_setup(value):
+    if isinstance(value, bool) or value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, (int, float)):
+        return math.isfinite(value)
+    if isinstance(value, list):
+        return bool(value) and all(valid_setup(item) for item in value)
+    if isinstance(value, dict):
+        return bool(value) and all(isinstance(key, str) and key.strip() and valid_setup(item)
+                                   for key, item in value.items())
+    return False
+
+
 def summarize(data):
     task = data["task_id"]
     setup = data["model_setup"]
@@ -28,7 +43,7 @@ def summarize(data):
             raise ValueError(f"{label} must be finite and nonnegative")
 
     number(threshold, "quality_threshold")
-    if not isinstance(task, str) or not task.strip() or setup is None:
+    if not isinstance(task, str) or not task.strip() or not valid_setup(setup):
         raise ValueError("task_id and model_setup must be present")
     if not isinstance(runs, list) or not runs:
         raise ValueError("quality_threshold and nonempty runs required")
