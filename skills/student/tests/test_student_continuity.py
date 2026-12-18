@@ -26,6 +26,13 @@ AGENTS_MD = "fc46edef71779a14fa6f79534de66f12cc5cc417"
 AGENTS_MD_PATH = "managed/codex/skills/student"
 PINNED = {
     "SKILL.md": "c6a86583cd5a632cb1f6e8b01a14ec9527a1bc238ed1dd835247e0915cc65151",
+    "knowledge/index.md": "ee9f793914f2a5e7a560e2d13a7a665d828a20b90a8cb06e938a28571d5d7dd9",
+    "lite-skill.yaml": "4d80afb3e2005e1da9ca381c957f599d4abff8a8af79776a8d7e6f481f621485",
+    "memory.py": "bf0d2deaa8b91a1953d999101e436de6935af9d2e24a90b1c3858a52165f02e2",
+    "transfer.py": "f1deb267bb8d83b0658ff0a83d075bcf7d04b012be1a04e14838ca038a676aa4",
+}
+LEGACY_PINNED = {
+    "SKILL.md": "c6a86583cd5a632cb1f6e8b01a14ec9527a1bc238ed1dd835247e0915cc65151",
     "knowledge/index.md": "796a67aa207c63ef64646885a9a8d6be9f01084404c02f610da7ddf1d8bad84b",
     "lite-skill.yaml": "22c16b4e7f3be2d181b7416b396f55c2831b2005bd564a8a7797a69c43a27d78",
     "memory.py": "bf0d2deaa8b91a1953d999101e436de6935af9d2e24a90b1c3858a52165f02e2",
@@ -73,7 +80,7 @@ class StudentContinuity(unittest.TestCase):
         if revision.returncode or revision.stdout.strip() != AGENTS_MD:
             raise RuntimeError(f"agents-md checkout does not contain pinned revision {AGENTS_MD}: {repo}")
         source = base / "legacy-source"
-        for name in PINNED:
+        for name in LEGACY_PINNED:
             proc = subprocess.run(["git", "-C", str(repo), "show",
                                    AGENTS_MD + ":" + AGENTS_MD_PATH + "/" + name],
                                   capture_output=True, timeout=60)
@@ -82,7 +89,7 @@ class StudentContinuity(unittest.TestCase):
             target = source / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(proc.stdout)
-            self.assertEqual(digest_of(target), PINNED[name], "agents-md " + name)
+            self.assertEqual(digest_of(target), LEGACY_PINNED[name], "agents-md " + name)
         return source
 
     def test_rejects_wrong_legacy_source_path(self):
@@ -95,7 +102,7 @@ class StudentContinuity(unittest.TestCase):
     def install_legacy(self, home, source, destination):
         """Place the agents-md Student files the way its installer does."""
         target = home / destination
-        for name in PINNED:
+        for name in LEGACY_PINNED:
             path = target / name
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source / name, path)
@@ -264,8 +271,8 @@ class StudentContinuity(unittest.TestCase):
         else:
             self.assertTrue(successor.is_dir(), "same-layout rollback must restore the legacy route")
         self.assertTrue(legacy.is_dir(), "rollback must restore the legacy route")
-        for name, expected in PINNED.items():
-            self.assertEqual(digest_of(legacy / name), expected, name)
+        for name in LEGACY_PINNED:
+            self.assertEqual(digest_of(legacy / name), LEGACY_PINNED[name], name)
 
         resumed = self.history(env, project, legacy)
         self.assertIn("legacy-marker", resumed)
