@@ -6,3 +6,5 @@
 *.sqlite*
 *.jsonl
 /.materialize-stage-*/
+__pycache__/
+*.pyc

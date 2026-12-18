@@ -1,0 +1,66 @@
+version: 1
+name: student
+files:
+    - transfer.py
+    - SKILL.md
+    - knowledge/index.md
+    - memory.py
+preflight:
+    required_files:
+        - SKILL.md
+        - memory.py
+        - transfer.py
+    sha256:
+        SKILL.md: c6a86583cd5a632cb1f6e8b01a14ec9527a1bc238ed1dd835247e0915cc65151
+        transfer.py: f1deb267bb8d83b0658ff0a83d075bcf7d04b012be1a04e14838ca038a676aa4
+        memory.py: bf0d2deaa8b91a1953d999101e436de6935af9d2e24a90b1c3858a52165f02e2
+completion:
+    required_files:
+        - knowledge/index.md
+    sha256:
+        knowledge/index.md: 796a67aa207c63ef64646885a9a8d6be9f01084404c02f610da7ddf1d8bad84b
+evidence:
+    - id: recover
+      path: knowledge/index.md
+      start_line: 1
+      end_line: 5
+    - id: teacher
+      path: knowledge/index.md
+      start_line: 6
+      end_line: 9
+    - id: remember
+      path: knowledge/index.md
+      start_line: 10
+      end_line: 14
+    - id: practice
+      path: knowledge/index.md
+      start_line: 15
+      end_line: 18
+    - id: transfer
+      path: knowledge/index.md
+      start_line: 19
+      end_line: 22
+    - id: demonstration
+      path: knowledge/index.md
+      start_line: 23
+      end_line: 24
+    - id: execution
+      path: knowledge/index.md
+      start_line: 25
+      end_line: 25
+    - id: assessment
+      path: knowledge/index.md
+      start_line: 26
+      end_line: 27
+    - id: loop
+      path: knowledge/index.md
+      start_line: 28
+      end_line: 30
+    - id: loop-cli
+      path: knowledge/index.md
+      start_line: 31
+      end_line: 33
+    - id: lessons
+      path: knowledge/index.md
+      start_line: 34
+      end_line: 37

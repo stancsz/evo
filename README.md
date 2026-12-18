@@ -121,6 +121,8 @@ Follow the [copyable walkthrough](docs/author.md#4-teach-a-verified-transformati
 
 Install [the small agent entry](skills/lite-skill/SKILL.md) into a **new** host skill directory with `lite-skill install skills/lite-skill --out DESTINATION`. For a scoped read-only MCP server, use `lite-skill mcp --root examples/hello-lite`. Use [local search](docs/search.md) for skill, project and general wikis. Personal notes and public web requests have separate options.
 
+The [Student subskill](skills/student/SKILL.md) is imported byte-exact from agents-md and stays optional. The parent entry reaches it with relative paths, `scripts/install_student_subskill.py` stages it for a host that needs the Python helpers, and the [import record](docs/student-import.md) pins the source commit and every file digest.
+
 ## What is measured
 
 The CLI reports bytes and approximate token counts for indexed documents. It cannot see every message injected by an external host. The benchmark compares artifacts. The integration tests exercise real behavior. Neither establishes model savings or stronger performance on an unseen workload. External dispatch and live host policy remain under the host's control.
