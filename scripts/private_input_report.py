@@ -7,6 +7,7 @@ repeated_failures, elapsed_seconds, and optional usd_actual/usd_estimated.
 """
 import argparse
 import json
+import math
 from collections import Counter
 from pathlib import Path
 
@@ -19,32 +20,55 @@ def summarize(data):
     setup = data["model_setup"]
     threshold = data["quality_threshold"]
     runs = data["runs"]
-    if not isinstance(threshold, (int, float)) or not runs:
+    def number(value, label, optional=False):
+        if optional and value is None:
+            return
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"{label} must be finite and nonnegative")
+
+    number(threshold, "quality_threshold")
+    if not isinstance(runs, list) or not runs:
         raise ValueError("quality_threshold and nonempty runs required")
     groups = {arm: [] for arm in ARMS}
     for row in runs:
         arm = row.get("arm")
         if arm not in groups or row.get("task_id") != task:
             raise ValueError("unmatched task or unknown arm")
+        case_id = row.get("case_id")
+        if not isinstance(case_id, (str, int)) or isinstance(case_id, bool) or str(case_id) == "":
+            raise ValueError("each run requires a nonempty case_id")
         if row.get("model_setup") != setup:
             raise ValueError("model/tool setup mismatch")
+        if row.get("quality_threshold") != threshold:
+            raise ValueError("run quality threshold mismatch")
         quality = row.get("quality")
-        if not isinstance(quality, (int, float)) or quality < threshold:
-            raise ValueError("run below quality threshold or quality missing")
+        number(quality, "quality")
         if not isinstance(row.get("accepted"), bool):
             raise ValueError("accepted must be explicit boolean")
+        tokens = row.get("tokens_by_role", {})
+        if not isinstance(tokens, dict) or set(tokens) - set(ROLES):
+            raise ValueError("tokens_by_role has unknown roles")
+        for role, count in tokens.items():
+            number(count, f"{role} tokens")
+        for field in ("interventions", "reused_lessons", "repeated_failures", "elapsed_seconds"):
+            number(row.get(field, 0), field)
+        for field in ("usd_actual", "usd_estimated"):
+            number(row.get(field), field, optional=True)
         groups[arm].append(row)
     if any(not groups[a] for a in ARMS):
         raise ValueError("all three matched arms are required")
-    if len({len(groups[a]) for a in ARMS}) != 1:
-        raise ValueError("matched arms must have equal run counts")
+    identities = [{str(r["case_id"]) for r in groups[a]} for a in ARMS]
+    if any(len(ids) != len(groups[a]) for ids, a in zip(identities, ARMS)):
+        raise ValueError("duplicate case identity within arm")
+    if any(ids != identities[0] for ids in identities[1:]):
+        raise ValueError("arms must contain the same case identities")
     results = {}
     for arm, rows in groups.items():
         counts = Counter()
         for row in rows:
             for role in ROLES:
                 counts[role] += row.get("tokens_by_role", {}).get(role, 0)
-        accepted = sum(r["accepted"] for r in rows)
+        accepted = sum(r["accepted"] and r["quality"] >= threshold for r in rows)
         actual = [r.get("usd_actual") for r in rows]
         estimated = [r.get("usd_estimated") for r in rows]
         results[arm] = {
@@ -61,7 +85,7 @@ def summarize(data):
             "price_status": "actual and estimated" if all(x is not None for x in actual + estimated) else "missing prices explicitly null",
         }
     return {"task_id": task, "model_setup": setup, "quality_threshold": threshold,
-            "quality_rule": "only runs meeting threshold included; unmatched or mismatched runs rejected",
+            "quality_rule": "all attempts counted; acceptance requires explicit accepted=true and quality at or above threshold; arms paired by case_id",
             "results": results}
 
 
