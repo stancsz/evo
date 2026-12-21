@@ -1,9 +1,0 @@
-{"input": {"query": "scaffold a new markdown skill"}, "source": "author.md"}
-{"input": {"query": "author skill preflight manifest"}, "source": "author.md"}
-{"input": {"query": "audit skill before installation"}, "source": "author.md"}
-{"input": {"query": "collector missing startup event"}, "source": "collect.md"}
-{"input": {"query": "codex hooks enabled but no telemetry"}, "source": "collect.md"}
-{"input": {"query": "diagnose empty episode collection"}, "source": "collect.md"}
-{"input": {"query": "student repeats failure twice"}, "source": "teach.md"}
-{"input": {"query": "teacher hint and demonstration"}, "source": "teach.md"}
-{"input": {"query": "verify independent teach back"}, "source": "teach.md"}

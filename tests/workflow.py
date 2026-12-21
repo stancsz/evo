@@ -1,0 +1,205 @@
+"""End-to-end tests. Run after cargo build from the checkout root."""
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+BIN = Path(
+    os.getenv(
+        "EVO_BIN", ROOT / "target/debug" / ("evo.exe" if os.name == "nt" else "evo")
+    )
+).resolve()
+
+
+class Workflow(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+        self.skill = self.base / "skill"
+        shutil.copytree(ROOT / "examples/cells", self.skill)
+        self.scripts = self.base / "wrappers"
+        shutil.copytree(ROOT / "skills/evo/scripts", self.scripts)
+        self.env = dict(
+            os.environ,
+            EVO_HOME=str(self.base / "state"),
+            EVO_PYTHON=sys.executable,
+            EVO_SCRIPTS=str(self.scripts),
+        )
+
+    def cli(self, *args, data=None, ok=True):
+        p = subprocess.run(
+            [BIN, *args],
+            cwd=self.base,
+            env=self.env,
+            input=json.dumps(data) if data is not None else "",
+            capture_output=True,
+            encoding="utf8",
+        )
+        self.assertEqual(p.returncode == 0, ok, p.stdout + p.stderr)
+        return p.stdout + p.stderr
+
+    def verify(self, source, output, ok=True):
+        return self.cli(
+            "verify",
+            "skill",
+            "--trust",
+            data={"input": source, "output": output},
+            ok=ok,
+        )
+
+    def apply(self, patch):
+        subprocess.run(
+            ["git", "apply", "--whitespace=error", "-"],
+            input=patch.encode(),
+            check=True,
+            cwd=self.skill,
+        )
+
+    def test_minimal_and_isolated(self):
+        self.env["EVO_PYTHON"] = "does-not-exist"
+        shutil.rmtree(self.skill / "scripts")
+        self.assertIn("leading zeros", self.cli("ask", "skill", "identifiers"))
+        self.assertIn(
+            "Sharpen", self.cli("ask", "skill", "--search", "absent", ok=False)
+        )
+        (self.skill / "scripts").mkdir()
+        (self.skill / "scripts/verify.py").write_text("open('ran','w').close()")
+        self.assertNotIn("Verified", self.cli("ask", "skill"))
+        self.assertFalse((self.base / "ran").exists())
+        self.assertFalse((self.base / "state").exists())
+
+    def test_nested_direct_search(self):
+        shutil.copytree(ROOT / "examples/video", self.base / "video")
+        parent = self.cli("ask", "video", "editing", "color-grading")
+        self.assertEqual(
+            parent, self.cli("ask", "video/editing/color-grading", "--root", "video")
+        )
+        self.assertEqual(parent.count("original footage"), 1)
+        self.assertNotIn("room tone", parent)
+        self.assertIn("room tone", self.cli("ask", "video", "audio"))
+        self.assertIn(
+            "evo ask video audio", self.cli("ask", "video", "--search", "room tone")
+        )
+        self.cli("ask", "video", "--budget", "25", ok=False)
+        self.cli("ask", "video/editing/color-grading", ok=False)
+        (self.base / "video/rules.md").unlink()
+        self.cli("ask", "video", "editing", ok=False)
+
+    def test_depth_cycles_and_safety(self):
+        (self.base / "hidden.md").write_text("NEVER")
+        (self.skill / "orphan.md").write_text("UNLINKED")
+        for i in range(7):
+            file = self.skill / (f"p{i}.md" if i else "SKILL.md")
+            file.write_text(
+                f"Level {i}\n\n[next](p{i % 6 + 1}.md)\n[escape](../hidden.md)\n"
+            )
+        self.assertIn(
+            "Level 6", self.cli("ask", "skill", *[f"p{i}" for i in range(1, 7)])
+        )
+        self.cli("ask", "skill", "--search", "UNLINKED", ok=False)
+        self.cli("ask", "skill", "hidden", ok=False)
+        self.assertIn("Unavailable", self.cli("learn", "skill", "--audit"))
+        self.assertNotIn("NEVER", self.cli("ask", "skill"))
+        (self.skill / "a").mkdir()
+        (self.skill / "a/p1.md").write_text("conflict")
+        with (self.skill / "SKILL.md").open("a") as f:
+            f.write("\n[ambiguous](a/p1.md)")
+        self.assertIn("Ambiguous", self.cli("ask", "skill", ok=False))
+
+    def test_evidence(self):
+        self.cli("verify", "skill", ok=False)
+        self.verify("id\t007", "id 7", False)
+        self.verify("id\t007", "id 007")
+        self.verify("id\t007", "id 007")
+        self.assertNotIn("Mobile", self.cli("ask", "skill"))
+        key = self.verify("客户\n\u00a0 019", "客户 019").split()[-1]
+        self.assertIn("Mobile", self.cli("ask", "skill"))
+        self.assertNotIn("Mobile", self.cli("ask", "skill", "--budget", "170"))
+        patch = self.cli("learn", "skill", "--propose", key)
+        self.assertNotIn("Verified practice", (self.skill / "SKILL.md").read_text())
+        self.apply(patch)
+        out = self.cli("ask", "skill")
+        self.assertEqual(out.count("nonbreaking"), 1)
+        self.assertNotIn("Mobile", out)
+        self.cli("learn", "skill", "--propose", key, ok=False)
+
+    def test_reject_and_change_policy(self):
+        key = self.verify("a\tb", "a b").split()[-1]
+        p = self.scripts / "policy.py"
+        p.write_text(p.read_text().replace("REUSES = 2", "REUSES = 1"))
+        self.cli("learn", "skill")
+        self.assertIn("Mobile", self.cli("ask", "skill"))
+        self.cli("learn", "skill", "--reject", key)
+        self.assertNotIn("Mobile", self.cli("ask", "skill"))
+
+    def test_stale_and_incompatible(self):
+        self.verify("a\tb", "a b")
+        self.verify("a\nb", "a b")
+        p = self.skill / "scripts/verify.py"
+        p.write_text('print(\'{"pass":true,"lesson":"bad","compatible":false}\')')
+        self.verify("1", "1")
+        self.verify("2", "2")
+        out = self.cli("ask", "skill")
+        self.assertNotIn("Mobile", out)
+        self.assertNotIn("bad", out)
+        self.assertIn(
+            "Conflicting advice withheld", self.cli("learn", "skill", "--audit")
+        )
+
+    def test_recycle(self):
+        for run in ["1", "1", "2"]:
+            out = self.cli("learn", "skill", "--feedback", "miss", "--run", run)
+            self.assertNotIn("GREY", out)
+        self.cli("learn", "skill", "--feedback", "miss", "--run", "3")
+        self.assertIn("GREY", self.cli("learn", "skill", "--audit"))
+        self.assertIn("GREY", self.cli("ask", "skill"))
+        self.cli("learn", "skill", "--feedback", "helpful", "--run", "4")
+        self.assertNotIn("GREY", self.cli("ask", "skill"))
+
+    def test_index_repair(self):
+        (self.skill / "tabs.md").write_text("Handle pasted tabs")
+        self.cli("ask", "skill", "tabs", ok=False)
+        patch = self.cli("learn", "skill", "--link", "tabs.md")
+        self.cli("ask", "skill", "tabs", ok=False)
+        self.apply(patch)
+        self.assertIn("pasted tabs", self.cli("ask", "skill", "tabs"))
+        (self.base / "outside.md").write_text("external")
+        self.cli("learn", "skill", "--link", "../outside.md", ok=False)
+
+    def test_new_skill(self):
+        example = {"input": "x", "output": "X"}
+        patch = self.cli(
+            "learn",
+            "skill",
+            "--draft",
+            "upper",
+            data={
+                "trigger": "Capitalize",
+                "procedure": "Use uppercase letters.",
+                "cases": [example],
+            },
+        )
+        self.assertFalse((self.skill / "upper").exists())
+        self.apply(patch)
+        self.assertEqual(
+            self.cli("ask", "skill", "upper"), self.cli("ask", "skill/upper")
+        )
+        self.cli("verify", "skill/upper", "--trust", data=example)
+        self.cli(
+            "verify",
+            "skill/upper",
+            "--trust",
+            data={"input": "x", "output": "x"},
+            ok=False,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
