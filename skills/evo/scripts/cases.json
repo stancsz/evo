@@ -1,0 +1,16 @@
+[
+  {
+    "input": "Editing instructions exist but the agent cannot find them",
+    "output": "repair the index",
+    "lesson": "Before drafting a skill, check whether the missing procedure already exists under another name."
+  },
+  {
+    "input": "Audio instructions exist under another name",
+    "output": "repair the index",
+    "lesson": "Before drafting a skill, check whether the missing procedure already exists under another name."
+  },
+  {
+    "input": "A recurring task has no procedure after local and wider discovery",
+    "output": "research and draft a skill"
+  }
+]

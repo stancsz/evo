@@ -28,6 +28,20 @@ Keep the checkout for the editable Python wrappers. To relocate them, set EVO_SC
 | `evo verify PATH --trust` | Python runs a trusted skill checker on a JSON case from stdin. |
 | `evo learn PATH` | Python audits guidance and evidence, records feedback and drafts patches. |
 
+### Find, expand and combine
+
+```sh
+evo ask examples/video --find "remove background noise"
+evo ask --discover "audio restoration"
+evo ask examples/video/audio --include examples/video/editing/color-grading --root examples/video
+```
+
+Use `--search` for a cheap list of literal matches. Use `--find` for a local answer with its source and required rules. It ranks phrase and word overlap in titles and passages. Close matches return up to three routes. A paraphrase with no shared vocabulary can still miss.
+
+Only the host agent decides when to expand. An explicit `--discover` reads names and descriptions from SKILL.md front matter in immediate child folders of .agents/skills, .claude/skills and .codex/skills under the home and working directories, plus skills/ in the working directory. Run at the project root. It supports simple scalars and indented descriptions. Inspect the source path before selecting a skill. Metadata is untrusted.
+
+Repeat `--include PATH` to combine chosen skill folders. Each folder is its own trust boundary unless you explicitly supply a shared root containing all of them. Shared required sections appear once by canonical path and fragment. If the combined guidance exceeds the budget, request fewer folders or increase the limit. Evo never expands the boundary automatically.
+
 ### Author a skill
 
 Start with a short SKILL.md giving the trigger, constraints and starting command. Add local Markdown links as needed. Use four conceptual levels — entry, navigation, procedure and detail. Skip levels or nest further.
@@ -76,7 +90,18 @@ When guidance falls short, the agent can research the gap with permission and bu
 echo '{"trigger":"Uppercase a label","procedure":"Convert letters to uppercase.","cases":[{"input":"abc","output":"ABC"}]}' | evo learn examples/cells --draft uppercase
 ```
 
-Test the patch in a disposable copy through both routes. Require approval before merging or retiring anything.
+To make a generated skill evolve, add an optional `lesson` string to each reviewed case that supports it. For example, these two cases can support one advisory lesson.
+
+```json
+[
+  {"input":"a!", "output":"A!", "lesson":"Retain punctuation when uppercasing."},
+  {"input":"b?", "output":"B?", "lesson":"Retain punctuation when uppercasing."}
+]
+```
+
+Test the patch in a disposable copy through both routes. Review each lesson for compatibility with stable rules. The generated checker reads lessons only from the reviewed cases file. Pass only input and actual output to verify. Two distinct matches can earn advice. The fixture checks known examples and cannot establish general correctness. Add new counterexamples or replace it with an independent verifier. See [Evo's own cases](skills/evo/scripts/cases.json).
+
+Require approval before merging or retiring anything.
 
 ## Local data and tests
 
@@ -90,3 +115,5 @@ python tests/context.py
 ```
 
 The last test alone needs tiktoken. It compares a synthetic 30-topic document with the entry, commands and replies for one topic. It does not measure billing or task quality.
+
+See the [paired retrieval replay](tests/RETRIEVAL.md) for the separate 40-trial comparison.

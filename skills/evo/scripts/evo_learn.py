@@ -33,9 +33,21 @@ def draft(name, spec, base, entry):
     if (
         not isinstance(cases, list)
         or not cases
-        or not all(isinstance(c, dict) and set(c) == {"input", "output"} for c in cases)
+        or not all(
+            isinstance(c, dict)
+            and {"input", "output"} <= set(c) <= {"input", "output", "lesson"}
+            for c in cases
+        )
     ):
         raise SystemExit("Include at least one input/output regression case")
+    for c in cases:
+        if "lesson" in c and (
+            not isinstance(c["lesson"], str)
+            or not c["lesson"].strip()
+            or not c["lesson"].isprintable()
+            or len(c["lesson"]) > 400
+        ):
+            raise SystemExit("Use a short, single-line reviewed lesson")
     if not all(
         isinstance(spec[k], str) and spec[k].strip() for k in ("trigger", "procedure")
     ):
@@ -55,14 +67,7 @@ def draft(name, spec, base, entry):
     patch(
         name + "/scripts/verify.py",
         "",
-        '''"""Exact regression cases. Unknown inputs need independent review."""
-import json
-from pathlib import Path
-import sys
-case = json.load(sys.stdin.buffer)
-cases = json.loads(Path(__file__).with_name("cases.json").read_bytes())
-print(json.dumps({"pass": case in cases}))
-''',
+        Path(__file__).with_name("verify.py").read_text(encoding="utf-8"),
     )
 
 

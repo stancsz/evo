@@ -28,6 +28,8 @@ class Workflow(unittest.TestCase):
         shutil.copytree(ROOT / "skills/evo/scripts", self.scripts)
         self.env = dict(
             os.environ,
+            HOME=str(self.base / "user"),
+            USERPROFILE=str(self.base / "user"),
             EVO_HOME=str(self.base / "state"),
             EVO_PYTHON=sys.executable,
             EVO_SCRIPTS=str(self.scripts),
@@ -172,6 +174,130 @@ class Workflow(unittest.TestCase):
         self.assertIn("pasted tabs", self.cli("ask", "skill", "tabs"))
         (self.base / "outside.md").write_text("external")
         self.cli("learn", "skill", "--link", "../outside.md", ok=False)
+
+    def test_discover_is_explicit(self):
+        for i, folder in enumerate(
+            ["skills", ".agents/skills", "user/.codex/skills", "user/.claude/skills"]
+        ):
+            place = self.base / folder / "unit"
+            place.mkdir(parents=True)
+            (place / "SKILL.md").write_text(
+                f"---\nname: same\ndescription: speech topic{i}\n---\nSECRET"
+            )
+            (place / "verify.py").write_text("raise Exception()")
+        self.assertNotIn(
+            "topic1", self.cli("ask", "skill", "--find", "speech", ok=False)
+        )
+        for i in range(4):
+            self.assertIn(f"topic{i}", self.cli("ask", "--discover", f"topic{i}"))
+        result = self.cli("ask", "--discover", "speech")
+        self.assertEqual(result.count("evo ask "), 3)
+        self.assertNotIn("SECRET", result)
+        self.cli("ask", "--discover", "SECRET", ok=False)
+        self.cli("ask", "--discover", "speech", "--budget", "1", ok=False)
+
+    def test_single_section_source(self):
+        out = self.cli("ask", "skill", "--find", "leading zeros")
+        self.assertIn("Source:", out)
+        self.assertIn("leading zeros", out)
+        self.assertNotIn("Collapse whitespace", out)
+
+    def test_shipped_skill(self):
+        shutil.copytree(ROOT / "skills/evo", self.base / "evo")
+        cases = json.loads((self.base / "evo/scripts/cases.json").read_text())
+        for case in cases[:2]:
+            self.cli(
+                "verify",
+                "evo",
+                "--trust",
+                data={"input": case["input"], "output": case["output"]},
+            )
+        self.assertIn("Mobile advice", self.cli("ask", "evo"))
+        self.cli(
+            "verify",
+            "evo",
+            "--trust",
+            data={"input": cases[0]["input"], "output": "incorrect"},
+            ok=False,
+        )
+
+    def test_find_and_combine(self):
+        shutil.copytree(ROOT / "examples/video", self.base / "video")
+        out = self.cli("ask", "video", "--find", "remove background noise")
+        self.assertIn("Source: evo ask video audio", out)
+        self.assertIn("room tone", out)
+        self.assertIn("original footage", out)
+        self.assertNotIn("skin tones", out)
+        self.cli("ask", "video", "--find", "noise", "--budget", "12", ok=False)
+        args = [
+            "ask",
+            "video/audio",
+            "--root",
+            "video",
+            "--include",
+            "video/editing/color-grading",
+        ]
+        out = self.cli(*args)
+        self.assertEqual(out.count("original footage"), 1)
+        self.assertIn("skin tones", out)
+        self.assertIn("room tone", out)
+        self.cli(*args, "--budget", "30", ok=False)
+        self.cli(*args, "--include", "skill", ok=False)
+        self.cli("ask", "video/audio", "--include", "video/editing", ok=False)
+
+    def test_distinct_rule_origins(self):
+        for i in ["one", "two"]:
+            folder = self.base / i
+            folder.mkdir()
+            (folder / "SKILL.md").write_text(
+                "# Task\nUse " + i + "\n## Required\n[Rule](rule.md)"
+            )
+            (folder / "rule.md").write_text("Preserve data")
+        out = self.cli("ask", "one", "--include", "two", "--include", "one")
+        self.assertEqual(out.count("Preserve data"), 2)
+        self.assertEqual(out.count("Use one"), 1)
+
+    def test_choices_for_ambiguous_query(self):
+        (self.skill / "SKILL.md").write_text("[A](a.md)\n[B](b.md)")
+        for name in ("a", "b"):
+            (self.skill / (name + ".md")).write_text("# Fix audio\nCheck track " + name)
+        out = self.cli("ask", "skill", "--find", "fix audio")
+        self.assertEqual(out.splitlines(), ["evo ask skill a", "evo ask skill b"])
+
+    def test_generated_skill_evolves(self):
+        lesson = "Retain punctuation when uppercasing."
+        cases = [
+            {"input": x, "output": x.upper(), "lesson": lesson} for x in ("a!", "b?")
+        ]
+        patch = self.cli(
+            "learn",
+            "skill",
+            "--draft",
+            "upper",
+            data={
+                "trigger": "Capitalize",
+                "procedure": "Convert to uppercase.",
+                "cases": cases,
+            },
+        )
+        self.apply(patch)
+        entry = self.skill / "upper/SKILL.md"
+        stable = entry.read_bytes()
+        for case in cases:
+            self.cli("verify", "skill/upper", "--trust", data=case, ok=False)
+            ok = self.cli(
+                "verify",
+                "skill/upper",
+                "--trust",
+                data={k: case[k] for k in ("input", "output")},
+            )
+        key = ok.split()[-1]
+        self.assertIn(lesson, self.cli("ask", "skill", "--find", "uppercase"))
+        self.assertIn(lesson, self.cli("ask", "skill", "--include", "skill/upper"))
+        self.assertIn(lesson, self.cli("learn", "skill/upper", "--propose", key))
+        self.assertEqual(entry.read_bytes(), stable)
+        self.cli("learn", "skill/upper", "--reject", key)
+        self.assertNotIn(lesson, self.cli("ask", "skill/upper"))
 
     def test_new_skill(self):
         example = {"input": "x", "output": "X"}

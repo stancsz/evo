@@ -1,4 +1,6 @@
+mod find;
 use crate::*;
+use find::{Required, compact};
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use std::collections::{HashSet, VecDeque};
 
@@ -224,12 +226,11 @@ impl Guide {
         }
         Ok(found)
     }
-    pub fn ask(&mut self, topics: &[String], mut cmd: String, budget: usize) -> Result<String> {
+    fn select(&mut self, topics: &[String], shared: &mut Required) -> Result<(Page, Doc)> {
         let mut page = self.start.clone();
-        let mut rules = vec![];
-        let mut seen = HashSet::new();
+
         for name in topics {
-            self.rules(&page, &mut seen, &mut rules)?;
+            self.rules(&page, &mut shared.seen, &mut shared.text)?;
             let doc = self.read(&page)?;
             page = self
                 .edges(&page, &doc)?
@@ -240,16 +241,45 @@ impl Guide {
             if page.0.ends_with("SKILL.md") {
                 self.active = page.0.parent().unwrap().to_path_buf();
             }
+        }
+        self.rules(&page, &mut shared.seen, &mut shared.text)?;
+        let doc = self.read(&page)?;
+        Ok((page, doc))
+    }
+
+    pub fn compose(
+        &mut self,
+        topics: &[String],
+        others: &mut [Guide],
+        budget: usize,
+    ) -> Result<String> {
+        let mut required = Required::default();
+        let mut parts = vec![];
+        let mut pages = HashSet::new();
+        for (index, guide) in std::iter::once(self).chain(others).enumerate() {
+            let (page, doc) = guide.select(if index == 0 { topics } else { &[] }, &mut required)?;
+            if pages.insert(page) {
+                parts.push(compact(&doc.text));
+            }
+        }
+        let response = required.render() + &parts.join("\n\n");
+        if response.len() > budget {
+            return Err(
+                "Combined guidance exceeds --budget. Increase it or include fewer skills.".into(),
+            );
+        }
+        Ok(response)
+    }
+
+    pub fn ask(&mut self, topics: &[String], mut cmd: String, budget: usize) -> Result<String> {
+        let mut required = Required::default();
+        let (page, doc) = self.select(topics, &mut required)?;
+        for name in topics {
             cmd.push(' ');
             cmd.push_str(name);
         }
-        self.rules(&page, &mut seen, &mut rules)?;
-        let doc = self.read(&page)?;
         let edges = self.edges(&page, &doc)?;
-        let mut result = String::new();
-        for rule in rules {
-            result += &format!("Required\n{rule}\n\n")
-        }
+        let mut result = required.render();
         if result.len() > budget {
             return Err("Required rules exceed --budget. Increase the byte limit.".into());
         }
