@@ -4,6 +4,25 @@ Give an agent just the parts of a skill it needs. Try verified advice across run
 
 [中文](README.zh-CN.md) · [Agent instructions](skills/evo/SKILL.md) · [Example collection](examples/video/SKILL.md)
 
+## Architecture
+
+The host agent chooses what to load. Rust handles retrieval, Python checks results and proposes changes, and a human decides what becomes stable guidance.
+
+```mermaid
+flowchart LR
+    agent["Host agent"] --> cli["Evo CLI · Rust"]
+    cli --> ask["ask"]
+    cli --> verify["verify · Python"]
+    cli --> learn["learn · Python"]
+    stable["SKILL.md + linked guides"] --> ask
+    verify --> state["Local evidence and advice"]
+    state -.->|Advice| ask
+    state --> learn
+    learn -->|Proposed diff| review["Human review"]
+```
+
+[Trace a request and follow a lesson from verification to review](docs/architecture.md)
+
 ## Start with Markdown
 
 From the checkout, use current stable Rust and Cargo. Only verification and learning need Python 3.10+ with the standard library.

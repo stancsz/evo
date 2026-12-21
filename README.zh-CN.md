@@ -4,6 +4,25 @@ Evo 让智能体按需读取技能说明，验证实际结果，并把经验整�
 
 [完整使用指南](README.md) · [技能入口](skills/evo/SKILL.md)
 
+## 架构
+
+智能体选择要加载的内容。Rust 负责检索，Python 负责验证结果并提出修改建议。只有经过人工审核并应用的改动才会成为稳定指南。
+
+```mermaid
+flowchart LR
+    agent["智能体"] --> cli["Evo 命令行 · Rust"]
+    cli --> ask["ask"]
+    cli --> verify["verify · Python"]
+    cli --> learn["learn · Python"]
+    stable["SKILL.md 和关联文档"] --> ask
+    verify --> state["本地证据与建议"]
+    state -.->|已验证的建议| ask
+    state --> learn
+    learn -->|修改提案| review["人工审核"]
+```
+
+[查看检索与学习流程（英文）](docs/architecture.md)
+
 ## 快速开始
 
 使用稳定版 Rust，在仓库根目录运行以下命令。只有验证和学习需要 Python 3.10 或更高版本。
