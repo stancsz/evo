@@ -97,6 +97,22 @@ Two distinct passing inputs supporting the same compatible lesson qualify it for
 
 Use `evo learn PATH --propose ID` to print a unified diff, or `--reject ID` to retire it. Apply approved patches from the skill directory with normal review tools. Rerun checks. Evo never merges automatically.
 
+### Project lessons
+
+The optional `lesson` command keeps diagnostic evidence separate from ordinary `ask` advice. Set an absolute, private `EVO_HOME` for each project in the child process. The first consumer is Amp. A skill needs a reviewed `scripts/verify.py` and the matching Evo Python wrappers.
+
+Pipe a JSON trigger to `evo lesson PATH --lookup`. For example, use `{"operation":"test","symptom":"empty","condition":"exact"}`. The response has a `lesson` field containing null or a diagnostic identifier, failed approaches, evidence count and status. Lookup runs the Evo wrapper but never the skill checker. Treat identifiers as data. A missing or invalid integration should leave ordinary diagnosis available.
+
+Pipe the skill’s observation packet to `evo lesson PATH --record --trust` only after reviewing its checker. The checker runs with your permissions and must return JSON like this:
+
+```json
+{"pass":true,"trigger":{"operation":"test","symptom":"empty","condition":"exact"},"incident":"case-17","sample":["parser-test","empty"],"diagnostic":"list_tests","failed":"clean_build","verdict":"support"}
+```
+
+Use short lowercase identifiers. The optional failed approach and the diagnostic must be safe to store. The wrapper hashes the incident ID and checker-defined sample before storage. Keep source data local. Use the same sample for equivalent evidence and the same incident across resumes. Checkers are responsible for the truth of observations and incident independence.
+
+One support yields a hypothesis. Two distinct supports plus a verified `exclude` yield priority. Exclusion requires an `other` trigger matching the operation and symptom with a different condition. A `conflict` or competing diagnostic suppresses advice for that trigger. The private SQLite store is scoped to the skill path, guide and checker revision, and exact trigger. A new revision starts with no applicable evidence. This command never edits skill files.
+
 ### Sharpen the axe
 
 When guidance falls short, the agent can research the gap with permission and build a new skill. First check whether the answer already exists.

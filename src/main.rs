@@ -41,6 +41,7 @@ fn flag(args: &mut Vec<String>, name: &str) -> bool {
 const HELP: &str = "evo ask PATH [TOPIC ...] [--search TEXT | --find TEXT | --include PATH ...] [--budget BYTES] [--root COLLECTION]
 evo ask --discover TEXT [--budget BYTES]
 evo verify PATH --trust [--root COLLECTION]  (JSON case on stdin)
+evo lesson PATH --lookup | --record --trust  (explicit EVO_HOME, JSON on stdin)
 evo learn PATH [--audit | --reject ID | --propose ID | --draft NAME | --link FILE | --feedback miss|helpful --run ID] [--root COLLECTION]
 See README.md for the local review workflow.";
 fn main() {
@@ -64,7 +65,7 @@ fn run() -> Result<()> {
         return Ok(());
     }
     let op = a.remove(0);
-    if !matches!(op.as_str(), "ask" | "verify" | "learn") || a.is_empty() {
+    if !matches!(op.as_str(), "ask" | "verify" | "learn" | "lesson") || a.is_empty() {
         return Err(HELP.into());
     }
     if op == "ask" && a[0] == "--discover" {
@@ -216,14 +217,20 @@ fn run() -> Result<()> {
         return Ok(());
     }
     let trust = flag(&mut a, "--trust");
+    if op == "lesson" {
+        let scoped = env::var_os("EVO_HOME").is_some_and(|p| Path::new(&p).is_absolute());
+        if !scoped || !(a == ["--lookup"] && !trust || a == ["--record"] && trust) {
+            return Err("Set absolute project EVO_HOME. Use --lookup or --record --trust".into());
+        }
+    }
     if op == "verify" && (!trust || !a.is_empty()) {
         return Err("Verification runs local Python. Review the script, then use --trust.".into());
     }
     guide.walk(None, "evo ask")?;
-    if op == "verify" && !guide.issues.is_empty() {
+    if matches!(op.as_str(), "verify" | "lesson") && !guide.issues.is_empty() {
         return Err(guide.issues.join("; ").into());
     }
-    if check.exists() || op == "verify" {
+    if check.exists() || matches!(op.as_str(), "verify" | "lesson") {
         let file = inside(&dir, &check)?;
         guide.sources.insert(file.clone(), hash(&fs::read(file)?));
     }
@@ -233,7 +240,7 @@ fn run() -> Result<()> {
         guide.sources.insert(file.clone(), hash(&fs::read(file)?));
     }
     let mut raw = String::new();
-    if op == "verify" || a.iter().any(|x| x == "--draft") {
+    if matches!(op.as_str(), "verify" | "lesson") || a.iter().any(|x| x == "--draft") {
         std::io::stdin().take(1048577).read_to_string(&mut raw)?;
         if raw.len() > 1048576 {
             return Err("Input exceeds 1 MiB".into());
@@ -260,7 +267,7 @@ fn run() -> Result<()> {
         return Err("Set EVO_SCRIPTS to the absolute trusted Evo wrapper directory".into());
     }
     let mut child = Command::new(env::var_os("EVO_PYTHON").unwrap_or_else(|| "python".into()))
-        .args(["-I", "-X", "utf8"])
+        .args(["-I", "-B", "-X", "utf8"])
         .arg(scripts.join(format!("evo_{op}.py")))
         .args(a)
         .stdin(Stdio::piped())

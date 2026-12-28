@@ -64,6 +64,62 @@ class Workflow(unittest.TestCase):
             cwd=self.skill,
         )
 
+    def test_project_lessons(self):
+        # This fixture stands in for a reviewed checker. Lookup must never run it.
+        checker = self.skill / "scripts/verify.py"
+        checker.write_text("import sys\nprint(sys.stdin.read())\n")
+        key = dict(operation="test", symptom="empty", condition="exact")
+        event = {"pass": True, "incident": "one", "sample": "a", "trigger": key,
+                 "diagnostic": "list_tests", "failed": "retry", "verdict": "support"}
+
+        def lesson(*flags, data=key, ok=True):
+            out = self.cli("lesson", "skill", *flags, data=data, ok=ok)
+            if ok:
+                return json.loads(out)["lesson"]
+
+        record = ("--record", "--trust")
+        lesson("--record", data=event, ok=False)
+        self.assertEqual(lesson(*record, data=event)["status"], "hypothesis")
+        self.assertIsNone(lesson("--lookup", data=dict(key, condition="disabled")))
+        self.assertEqual(lesson("--lookup")["failed"], ["retry"])
+        self.assertNotIn("list_tests", self.cli("ask", "skill"))
+        self.assertEqual(lesson(*record, data=dict(event, incident="two"))["evidence"], 1)
+        second = dict(event, incident="two", sample="b")
+        self.assertEqual(lesson(*record, data=second)["status"], "hypothesis")
+        control = dict(event, incident="three", sample="c", verdict="exclude", other=key)
+        lesson(*record, data=control, ok=False)
+        control["other"] = dict(key, condition="disabled")
+        self.assertEqual(lesson(*record, data=control)["status"], "priority")
+        self.assertIsNone(lesson(*record, data=dict(event, verdict="conflict")))
+        self.assertIsNone(lesson("--lookup"))
+        alternate = dict(key, condition="alternate")
+        first = dict(event, trigger=alternate)
+        self.assertEqual(lesson(*record, data=first)["status"], "hypothesis")
+        self.assertIsNone(lesson(*record, data=dict(first, incident="four",
+                                                  sample="d", diagnostic="inspect_parser")))
+        self.assertIsNone(lesson("--lookup", data=alternate))
+        self.assertNotIn("list_tests", self.cli("ask", "skill"))
+        checker.write_text("raise RuntimeError()")
+        self.assertIsNone(lesson("--lookup"))
+        self.env.pop("EVO_HOME")
+        lesson("--lookup", ok=False)
+
+    def test_duplicate_diagnostic_conflict_and_no_wrapper_bytecode(self):
+        checker = self.skill / "scripts/verify.py"
+        checker.write_text("import sys\nprint(sys.stdin.read())\n")
+        key = dict(operation="test", symptom="empty", condition="exact")
+        event = dict(**{"pass": True}, incident="one", sample="a", trigger=key,
+                     diagnostic="list_tests", verdict="support")
+        def record(**changes):
+            return json.loads(self.cli("lesson", "skill", "--record", "--trust",
+                                       data=dict(event, **changes)))["lesson"]
+        self.assertEqual(record()["evidence"], 1)
+        self.assertEqual(record(incident="two")["evidence"], 1)
+        self.assertIsNone(record(diagnostic="inspect_parser"))
+        self.assertIsNone(json.loads(self.cli("lesson", "skill", "--lookup",
+                                              data=key))["lesson"])
+        self.assertFalse((self.scripts / "__pycache__").exists())
+
     def test_minimal_and_isolated(self):
         self.env["EVO_PYTHON"] = "does-not-exist"
         shutil.rmtree(self.skill / "scripts")
