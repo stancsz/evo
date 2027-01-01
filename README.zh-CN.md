@@ -1,8 +1,16 @@
 # Evo
 
-Evo 让智能体按需读取技能说明，验证实际结果，并把经验整理为可审查的修改建议。稳定规则始终优先，只有用户批准后才合并改动。
+[English](README.md) | **简体中文** · [快速开始](#快速开始) · [技能入口](skills/evo/SKILL.md)
 
-[完整使用指南](README.md) · [技能入口](skills/evo/SKILL.md)
+**只想处理一段背景音，为什么要把调色教程也读一遍？**
+
+用 Evo 管理技能，智能体可以按需查阅说明。在[视频编辑示例](examples/video/SKILL.md)里搜索 `room tone`，就能找到音频指南，省下加载无关章节的上下文。
+
+验证有效的做法可以整理成补丁。你审核通过后，它才会写进长期使用的技能说明。
+
+## 一起改进
+
+[反馈漏掉的内容](https://github.com/stancsz/evo/issues/new?labels=retrieval)，附上精简的 Markdown、搜索词和预期段落。也欢迎[试用审核流程](https://github.com/stancsz/evo/issues/new?labels=learning)，说说哪条建议值得保留，哪条应该拒绝。
 
 ## 架构
 

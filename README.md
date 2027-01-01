@@ -1,8 +1,16 @@
 # Evo
 
-Give an agent just the parts of a skill it needs. Try verified advice across runs and merge improvements after review.
+**English** | [简体中文](README.zh-CN.md) · [Try the example](#start-with-markdown) · [Agent instructions](skills/evo/SKILL.md)
 
-[中文](README.zh-CN.md) · [Agent instructions](skills/evo/SKILL.md) · [Example collection](examples/video/SKILL.md)
+**Why load a whole video editing manual to fix one audio problem?**
+
+Evo lets an agent read the parts of a skill it needs. Ask for “room tone” in the [video collection](examples/video/SKILL.md) and follow the audio guide without loading the color grading instructions.
+
+When a fix works, Evo can turn the evidence into a proposed edit. You review the patch before it becomes permanent guidance.
+
+## Collaborate
+
+[Share a missed match](https://github.com/stancsz/evo/issues/new?labels=retrieval) with a small Markdown example, the query and the passage you expected. Or [test the review workflow](https://github.com/stancsz/evo/issues/new?labels=learning) and show which advice you would keep or reject.
 
 ## Architecture
 
